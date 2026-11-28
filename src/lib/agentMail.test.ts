@@ -4,6 +4,7 @@ import {
   enteteEml, decoderMotsEncodes, dateDuNom, estFichierMail, pieceJointeUtile,
   mailTransfere, dateEnFrancais, emlSynthetique, corpsEtFil,
   triSansModele, motsCherches, texteCherchable, contientTousLesMots, optionsDeFiltre, cleDeFiltre,
+  corrigerTriFournisseur, estAdresseFournisseur, type TriMail,
 } from './agentMail';
 import { decouperFil, coupeSignatures } from './chiffrage';
 
@@ -267,5 +268,36 @@ describe('triSansModele', () => {
     expect(triSansModele({ id: 'a', deEmail: 'thomas.lemiere@signal-eco.fr' })).toBeNull();
     expect(triSansModele({ id: 'a', deEmail: 'noreyna@client.fr' })).toBeNull();
     expect(triSansModele({ id: 'a', deEmail: '' })).toBeNull();
+  });
+});
+
+describe('devis REÇU d\'un fournisseur', () => {
+  const tri = (categorie: TriMail['categorie']): TriMail => ({ id: 'a', categorie, confiance: 90, resume: '', demandes: [] });
+  const fournisseurs = [{ email: 'commercial@afc-communication.fr' }, { email: '' }];
+  const clients = [{ id: 'c', nom: 'Top', email: 'contact@topsignalisation.fr', contacts: [] }] as never[];
+
+  it('« Devis DV5308 pour ISOSIGN » n\'est pas une demande de devis (AFC, 26/11)', () => {
+    const m = { sujet: 'AFC Communication - Devis DV5308 pour ISOSIGN | 26-11-26 Pochoirs alu Viteo', deEmail: 'd.giffard@inconnu.fr' };
+    expect(corrigerTriFournisseur(tri('demande_devis'), m, [], [])?.categorie).toBe('devis_fournisseur');
+    expect(corrigerTriFournisseur(tri('autre'), m, [], [])?.categorie).toBe('devis_fournisseur');
+  });
+  it('une demande adressée à ISOSIGN reste une demande', () => {
+    const m = { sujet: 'Demande de devis pour ISOSIGN', deEmail: 'x@client.fr' };
+    expect(corrigerTriFournisseur(tri('demande_devis'), m, [], [])?.categorie).toBe('demande_devis');
+  });
+  it('l\'adresse ou le domaine d\'une fiche fournisseur suffit, pas s\'il est aussi client', () => {
+    const m = { sujet: 'Votre offre', deEmail: 'david.giffard@afc-communication.fr' };
+    expect(corrigerTriFournisseur(tri('demande_devis'), m, fournisseurs, clients)?.categorie).toBe('devis_fournisseur');
+    expect(estAdresseFournisseur('x@topsignalisation.fr', [{ email: 'achat@topsignalisation.fr' }], clients)).toBe(false);
+    expect(estAdresseFournisseur('x@gmail.com', [{ email: 'y@gmail.com' }], [])).toBe(false);
+  });
+  it('ne touche ni une suite de devis, ni une commande, ni un mail sans tri', () => {
+    const m = { sujet: 'Devis DV1 pour ISOSIGN', deEmail: 'a@b.fr' };
+    expect(corrigerTriFournisseur(tri('commande'), m, [], [])?.categorie).toBe('commande');
+    expect(corrigerTriFournisseur(tri('suite_devis'), m, [], [])?.categorie).toBe('suite_devis');
+    expect(corrigerTriFournisseur(undefined, m, [], [])).toBeUndefined();
+  });
+  it('le modèle peut la rendre lui-même', () => {
+    expect(lireTri('[{"id":"a","categorie":"devis_fournisseur"}]', ['a']).get('a')?.categorie).toBe('devis_fournisseur');
   });
 });

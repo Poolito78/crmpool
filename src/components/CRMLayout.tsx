@@ -940,8 +940,9 @@ export default function CRMLayout({ pages }: { pages: React.ReactNode }) {
           <AgentMailDialog
             open={agentMailOpen}
             onOpenChange={setAgentMailOpen}
-            onProposerDevis={(fichiers) => {
+            onProposerDevis={(fichiers, type) => {
               setTexteDepose('');
+              setTypeDepose(type);
               setFichiersDeposes(fichiers);
               setAnalyseOpen(true);
             }}

@@ -35,11 +35,12 @@ import type { CorpsGemini } from './modelesIA';
 import { clientsParPersonne, type ClientAvecContacts } from './rapprochementClient';
 import { coupeSignature, decouperFil, societeDepuisEmail } from './chiffrage';
 
-export type CategorieMail = 'demande_devis' | 'suite_devis' | 'commande' | 'autre';
+export type CategorieMail = 'demande_devis' | 'suite_devis' | 'devis_fournisseur' | 'commande' | 'autre';
 
 export const CATEGORIE_MAIL: Record<CategorieMail, { label: string; couleur: string }> = {
   demande_devis: { label: 'Demande de devis', couleur: 'bg-primary/10 text-primary' },
   suite_devis:   { label: 'Suite de devis',   couleur: 'bg-warning/15 text-warning' },
+  devis_fournisseur: { label: 'Devis fournisseur', couleur: 'bg-violet-500/15 text-violet-700 dark:text-violet-300' },
   commande:      { label: 'Commande',         couleur: 'bg-success/15 text-success' },
   autre:         { label: 'Autre',            couleur: 'bg-muted text-muted-foreground' },
 };
@@ -171,8 +172,9 @@ export function corpsUtile(corps: string, max = 2500): string {
 const CONSIGNE = `Tu tries la boîte de réception d'un commercial de signalisation routière et de résines de sol (ISOSIGN / ISOFLOOR / ISOMARK).
 Pour CHAQUE mail fourni, rends un objet JSON :
 - "id" : l'identifiant reçu, recopié tel quel ;
-- "categorie" : "demande_devis" (un client ou prospect demande un prix, un chiffrage, une offre, une cotation, un tarif pour des articles ou un chantier),
-  "suite_devis" (question, relance, modification ou réponse sur un devis déjà envoyé),
+- "categorie" : "demande_devis" (un client ou prospect NOUS demande un prix, un chiffrage, une offre, une cotation, un tarif pour des articles ou un chantier),
+  "suite_devis" (question, relance, modification ou réponse sur un devis que nous avons envoyé),
+  "devis_fournisseur" (un FOURNISSEUR nous envoie SON devis, son offre de prix, sa proforma ou son tarif — adressé à ISOSIGN / ISOFLOOR / ISOMARK, ex. « Devis DV5308 pour ISOSIGN » : c'est un achat, jamais une demande de devis),
   "commande" (bon de commande, accord, commande ferme),
   "autre" (tout le reste : publicité, newsletter, interne, facture fournisseur, notification automatique…) ;
 - "confiance" : 0 à 100 ;
@@ -232,7 +234,51 @@ export function triSansModele(m: Pick<MailATrier, 'id' | 'deEmail'>): TriMail | 
   return { id: m.id, categorie: 'autre', confiance: 100, resume: 'Message automatique.', demandes: [] };
 }
 
-const CATEGORIES = new Set<CategorieMail>(['demande_devis', 'suite_devis', 'commande', 'autre']);
+const CATEGORIES = new Set<CategorieMail>(['demande_devis', 'suite_devis', 'devis_fournisseur', 'commande', 'autre']);
+
+/** « Devis DV5308 pour ISOSIGN » : un devis qui NOUS est adressé, donc venu d'un fournisseur. */
+const DEVIS_POUR_NOUS = /\b(devis|offre|proforma|pro forma|cotation|chiffrage)\b.{0,60}\bpour\s+(?:la\s+soci[ée]t[ée]\s+)?(isosign|isofloor|isomark)\b/i;
+
+/**
+ * Le tri du modèle, corrigé sans lui quand l'expéditeur est un FOURNISSEUR :
+ * AFC Communication « Devis DV5308 pour ISOSIGN » passait en demande de devis
+ * (26/11), et « Proposer un devis » l'aurait chiffré comme une demande client.
+ * Deux preuves, chacune suffisante :
+ *  - l'objet annonce un devis « pour ISOSIGN / ISOFLOOR / ISOMARK » (sauf « demande ») ;
+ *  - l'adresse, ou son domaine, est celle d'une fiche FOURNISSEUR et d'aucun client.
+ * Appliqué à l'affichage : un tri gardé d'avant la règle se corrige aussi.
+ * Seules une demande de devis et la catégorie « autre » sont reprises.
+ */
+export function corrigerTriFournisseur(
+  t: TriMail | undefined,
+  m: Pick<MailATrier, 'sujet' | 'deEmail'>,
+  fournisseurs: { email?: string }[],
+  clients: ClientAvecContacts[],
+): TriMail | undefined {
+  if (!t || (t.categorie !== 'demande_devis' && t.categorie !== 'autre')) return t;
+  const parObjet = DEVIS_POUR_NOUS.test(m.sujet) && !/\bdemande\b/i.test(m.sujet);
+  if (parObjet || estAdresseFournisseur(m.deEmail, fournisseurs, clients)) {
+    return { ...t, categorie: 'devis_fournisseur' };
+  }
+  return t;
+}
+
+/** L'adresse (sinon son domaine, s'il désigne une société) d'une fiche fournisseur, et d'aucun client. */
+export function estAdresseFournisseur(
+  email: string,
+  fournisseurs: { email?: string }[],
+  clients: ClientAvecContacts[],
+): boolean {
+  const e = email.trim().toLowerCase();
+  if (!e.includes('@')) return false;
+  const adressesClients = clients.flatMap(c => [c.email, ...(c.contacts || []).map(ct => ct.email)]);
+  if (fournisseurs.some(f => f.email?.trim().toLowerCase() === e)) {
+    return !adressesClients.some(a => a?.trim().toLowerCase() === e);
+  }
+  if (!societeDepuisEmail(e)) return false;
+  const d = domaine(e);
+  return fournisseurs.some(f => domaine(f.email) === d) && !adressesClients.some(a => domaine(a) === d);
+}
 
 const chaine = (v: unknown): string | undefined =>
   typeof v === 'string' && v.trim() ? v.trim() : undefined;

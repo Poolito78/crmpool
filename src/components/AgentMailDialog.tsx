@@ -79,7 +79,7 @@ import {
   idFichier, lancerMacroOutlook, lienOutlook, lireIndexOutlook, lireMailFichier, nomDossierMails, rangerTraite, remettreATraiter,
 } from '@/lib/dossierMails';
 import {
-  type MailAgent, type TriMail, CATEGORIE_MAIL, cleDeFiltre, clientDuMail, contientTousLesMots, estFichierMail, invitationTri, lireTri,
+  type MailAgent, type TriMail, CATEGORIE_MAIL, cleDeFiltre, clientDuMail, contientTousLesMots, corrigerTriFournisseur, estFichierMail, invitationTri, lireTri,
   motsCherches, numerosDevisCites, optionsDeFiltre, texteCherchable, triSansModele,
 } from '@/lib/agentMail';
 import {
@@ -93,8 +93,8 @@ import {
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Ouvre l'analyse de document sur le mail (et ses classeurs Excel). */
-  onProposerDevis: (fichiers: File[]) => void;
+  /** Ouvre l'analyse de document sur le mail (et ses classeurs Excel) ; `type` l'impose (devis fournisseur). */
+  onProposerDevis: (fichiers: File[], type?: 'devis_fournisseur') => void;
 }
 
 const CLE_TRAITES = 'agent_mail_traites';
@@ -166,7 +166,9 @@ const PAUSE_TRI_MS = 15 * 60 * 1000;
 /** Au-delà, la macro ne tourne plus (un week-end sans mail en fait 63 h). */
 const EXPORT_PERIME_MS = 72 * 3600 * 1000;
 
-const RANG = { demande_devis: 0, suite_devis: 1, commande: 2, autre: 3 } as const;
+const RANG = { demande_devis: 0, suite_devis: 1, devis_fournisseur: 2, commande: 3, autre: 4 } as const;
+/** Un mail pas encore trié se range entre les commandes et « Autre ». */
+const RANG_NON_TRIE = 3.5;
 
 /* Les catégories repliées. La liste est triée par rang : un groupe se suit. */
 const CLE_GROUPES_REPLIES = 'agent_mail_groupes_replies';
@@ -207,7 +209,7 @@ function dateCourte(iso: string): string {
 }
 
 export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }: Props) {
-  const { clients, devis } = useCRM();
+  const { clients, fournisseurs = [], devis } = useCRM();
   const navigate = useNavigate();
 
   const [mails, setMailsEtat] = useState<MailAgent[]>(memoire.mails);
@@ -475,7 +477,7 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
 
   /* ── Actions ──────────────────────────────────────────────────────────── */
 
-  const proposerDevis = async (m: MailAgent) => {
+  const proposerDevis = async (m: MailAgent, type?: 'devis_fournisseur') => {
     setEnCours(m.id);
     try {
       let fichiers: File[];
@@ -485,7 +487,7 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
       /* Le mail reste à l'écran : à ce stade, aucun devis n'existe encore. */
       setTraites(noterId(CLE_TRAITES, m.id));
       onOpenChange(false);
-      onProposerDevis(fichiers);
+      onProposerDevis(fichiers, type);
     } catch (e) { echec(e); } finally { setEnCours(null); }
   };
 
@@ -613,7 +615,7 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
       .filter(m => !ecartes[m.id])
       .filter(m => m.duDossier || m.source !== 'fichier' || !duDossier.has(cle(m)))
       .map(m => {
-        const t = tri.get(m.id);
+        const t = corrigerTriFournisseur(tri.get(m.id), m, fournisseurs, clients);
         const interne = EXPEDITEUR_INTERNE.test(m.deEmail);
         const cl = interne ? { comment: 'inconnu' as const, candidats: [] } : clientDuMail(m.deEmail, `${m.deNom}\n${m.corps}`, clients);
         const ouverts = cl.client
@@ -628,9 +630,9 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
         return { m, t, cl, ouverts, cites, dossiersOdoo, adresses: adressesDuMail(m, cl.client) };
       })
       .sort((a, b) =>
-        (a.t ? RANG[a.t.categorie] : 2.5) - (b.t ? RANG[b.t.categorie] : 2.5)
+        (a.t ? RANG[a.t.categorie] : RANG_NON_TRIE) - (b.t ? RANG[b.t.categorie] : RANG_NON_TRIE)
         || b.m.recuLe.localeCompare(a.m.recuLe));
-  }, [mails, tri, ecartes, clients, devis]);
+  }, [mails, tri, ecartes, clients, fournisseurs, devis]);
 
   /* Les demandes à rapprocher : une seule lecture Odoo pour toutes, et pas
      tant que le tri tourne (chaque lot changerait la liste). */
@@ -724,7 +726,7 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
   const ligneSecondaire = (m: MailAgent): LigneSecondaire => {
     const deja = cacheSecondaires.current.get(m.id);
     if (deja) return { ...deja, m };
-    const t = memoire.tri.get(m.id) ?? triGarde.get(m.id) ?? triSansModele(m) ?? undefined;
+    const t = corrigerTriFournisseur(memoire.tri.get(m.id) ?? triGarde.get(m.id) ?? triSansModele(m) ?? undefined, m, fournisseurs, clients);
     const cl = EXPEDITEUR_INTERNE.test(m.deEmail) ? undefined : clientDuMail(m.deEmail, `${m.deNom}\n${m.corps}`, clients);
     const client = cl?.client ? cl.client.societe || cl.client.nom : t?.societe;
     const ligne: LigneSecondaire = {
@@ -1102,7 +1104,7 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
                       </button>
                     )}
                     {pastille}
-                    {traites[m.id] && <span className="rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-semibold text-success">Devis proposé</span>}
+                    {traites[m.id] && <span className="rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-semibold text-success">{t?.categorie === 'devis_fournisseur' ? 'Analyse ouverte' : 'Devis proposé'}</span>}
                     <span className="min-w-0 max-w-full truncate font-medium text-sm">{m.sujet}</span>
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
@@ -1177,12 +1179,22 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
                 )}
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  <Button size="sm" className="h-7 text-xs" disabled={occupe}
-                    variant={t?.categorie === 'demande_devis' || !t ? 'default' : 'outline'}
-                    onClick={() => proposerDevis(m)}>
-                    {occupe ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 mr-1" />}
-                    Proposer un devis
-                  </Button>
+                  {t?.categorie === 'devis_fournisseur' ? (
+                    /* Le devis REÇU d'un fournisseur : l'analyse s'ouvre en « Devis fournisseur »
+                       imposé, jamais en demande client à chiffrer. */
+                    <Button size="sm" className="h-7 text-xs" disabled={occupe}
+                      onClick={() => proposerDevis(m, 'devis_fournisseur')}>
+                      {occupe ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <FileText className="w-3.5 h-3.5 mr-1" />}
+                      Créer devis fournisseur
+                    </Button>
+                  ) : (
+                    <Button size="sm" className="h-7 text-xs" disabled={occupe}
+                      variant={t?.categorie === 'demande_devis' || !t ? 'default' : 'outline'}
+                      onClick={() => proposerDevis(m)}>
+                      {occupe ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 mr-1" />}
+                      Proposer un devis
+                    </Button>
+                  )}
                   {m.lienWeb && (
                     <Button asChild size="sm" variant="outline" className="h-7 text-xs">
                       <a href={m.lienWeb} target="_blank" rel="noopener noreferrer"><ExternalLink className="w-3.5 h-3.5 mr-1" />Répondre dans Outlook</a>
