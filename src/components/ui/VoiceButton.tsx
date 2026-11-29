@@ -37,7 +37,8 @@ export function useVoiceDictation(onTranscript: (text: string) => void, lang = '
   const toggle = useCallback(() => {
     if (listening) { stop(); return; }
 
-    const SpeechRecognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+    // Le préfixé d'abord : le moteur sans préfixe de Chrome 158 n'a rendu aucun mot (voir AssistantVocal).
+    const SpeechRecognition = window.webkitSpeechRecognition ?? window.SpeechRecognition;
     if (!SpeechRecognition) {
       toast.error('Dictée vocale non supportée sur ce navigateur (utilisez Chrome ou Edge)');
       return;

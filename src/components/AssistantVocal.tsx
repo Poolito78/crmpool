@@ -62,6 +62,8 @@ type Apprentissage =
   | { etape: 'confirmer'; dite: string; etapes: EtapeApprise[] };
 
 const CLE_APPRISES = 'assistant_vocal_commandes_apprises';
+/** Rang du moteur de reconnaissance qui a rendu des mots dans ce navigateur. */
+const CLE_MOTEUR = 'assistant_vocal_moteur';
 
 type Resultats =
   | { kind: 'devis'; items: (DevisCherche & { statut: string })[] }
@@ -729,8 +731,21 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
   // ── Reconnaissance ───────────────────────────────────────────────────
 
   useEffect(() => {
-    const SR = window.SpeechRecognition ?? window.webkitSpeechRecognition;
-    if (!SR) {
+    /* DEUX MOTEURS, LE PRÉFIXÉ D'ABORD (29/11). Chrome 158 expose aussi
+       `SpeechRecognition` sans préfixe : pris en premier, il entendait le son
+       sans jamais rendre un mot, quand la démo de Google — qui emploie
+       `webkitSpeechRecognition` — écrivait tout. Si l'un reste muet 8 s sur du
+       son, on passe à l'autre ; celui qui a rendu des mots est retenu dans ce
+       navigateur. */
+    const moteurs = [window.webkitSpeechRecognition, window.SpeechRecognition]
+      .filter((c, i, a): c is new () => SpeechRecognition => !!c && a.indexOf(c) === i);
+    const nomMoteur = (c: unknown) => (c === window.webkitSpeechRecognition ? 'webkitSpeechRecognition' : 'SpeechRecognition');
+    let choix = 0;
+    try {
+      const retenu = Number(localStorage.getItem(CLE_MOTEUR));
+      if (retenu > 0 && retenu < moteurs.length) choix = retenu;
+    } catch { /* stockage bloqué */ }
+    if (!moteurs.length) {
       toast.error('Assistant vocal non supporté sur ce navigateur (utilisez Chrome ou Edge)');
       onArretRef.current();
       return;
@@ -749,7 +764,8 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
 
     const demarrer = () => {
       if (!vivant || parleRef.current || recog) return;
-      trace('démarrage', navigator.userAgent);
+      const SR = moteurs[choix];
+      trace('démarrage', nomMoteur(SR), navigator.userAgent);
       const r = new SR();
       r.lang = 'fr-FR';
       r.continuous = true;
@@ -763,9 +779,20 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
            service de reconnaissance (en ligne chez Chrome) qui ne répond pas.
            Sans ce message, « J'entends… » restait affiché sans rien écrire. */
         clearTimeout(sansMot);
-        sansMot = setTimeout(() => setAlerte(
-          "J'entends du son, mais aucun mot n'est reconnu : le service de reconnaissance vocale ne répond pas. "
-          + 'Utilisez Google Chrome ou Edge (pas Brave, Opera ni Chromium), et vérifiez que le réseau ne bloque pas la reconnaissance vocale.'), 8000);
+        sansMot = setTimeout(() => {
+          if (recog === r && choix + 1 < moteurs.length) {
+            choix++;
+            trace('aucun mot en 8 s : essai de', nomMoteur(moteurs[choix]));
+            recog = null;
+            r.abort();
+            clearTimeout(relance);
+            relance = setTimeout(demarrer, 300);
+            return;
+          }
+          setAlerte(
+            "J'entends du son, mais aucun mot n'est reconnu : le service de reconnaissance vocale ne répond pas. "
+            + 'Utilisez Google Chrome ou Edge (pas Brave, Opera ni Chromium), et vérifiez que le réseau ne bloque pas la reconnaissance vocale.');
+        }, 8000);
       };
       r.onsoundend = () => { trace('fin du son'); setMicro('ouvert'); };
       r.onresult = (e: SpeechRecognitionEvent) => {
@@ -773,6 +800,7 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
         clearTimeout(sansMot);
         silences = 0;
         setAlerte(null);
+        try { localStorage.setItem(CLE_MOTEUR, String(choix)); } catch { /* stockage bloqué */ }
         let encours = '';
         for (let i = e.resultIndex; i < e.results.length; i++) {
           const res = e.results[i];
