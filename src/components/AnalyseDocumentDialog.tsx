@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { InputNombre } from '@/components/InputNombre';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ScanText, Upload, Loader2, CheckCircle2, AlertTriangle, FileText, X, PlusCircle, Package, Receipt, Mail, Users, Truck, Sparkles, Eye, EyeOff, ExternalLink, ChevronRight, Check } from 'lucide-react';
+import { ScanText, Upload, Loader2, CheckCircle2, AlertTriangle, FileText, X, PlusCircle, Package, Receipt, Mail, Users, Truck, Sparkles, Eye, EyeOff, ExternalLink, ChevronRight, Check, Trash2, RotateCcw } from 'lucide-react';
 import VoiceButton from '@/components/ui/VoiceButton';
 import { toast } from 'sonner';
 import { lireBonsPourExecution, pagesEnImages, ensemblesBpe, estTasmanPal, type BonPourExecution } from '@/lib/bonPourExecution';
@@ -79,7 +79,7 @@ import {
 import { PanneauxPlanEncart } from '@/components/PanneauxPlanEncart';
 import { lireDevisOdoo } from '@/lib/devisOdooPdf';
 import { prixAppris, useMemoirePrix } from '@/lib/memoirePrix';
-import { useMemoireArticles, produitDeMemoire, retenirArticle, oublierDemande, souvenirDe, type MemoireArticle } from '@/lib/memoireArticles';
+import { useMemoireArticles, produitDeMemoire, retenirArticle, oublierDemande, souvenirDe, estDemandeRetiree, IGNORER_DEMANDE, type MemoireArticle } from '@/lib/memoireArticles';
 import ComparaisonDevisRealise from '@/components/ComparaisonDevisRealise';
 import {
   useSystemes, declinerSysteme, kitsPour, chiffrerZones, libelleUnite,
@@ -922,6 +922,13 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
    * tout ce qui en dépend suit : reconnaissance du système, rapprochement
    * d'article, recherche Odoo, et le libellé porté au devis. */
   const [libelleManuel, setLibelleManuel] = useState<Record<number, string>>({});
+  /**
+   * LIGNES RETIRÉES DE LA DEMANDE (29/11), par rang : `true` = retirée à
+   * l'écran, `false` = rétablie alors que la mémoire la retirait. Absente :
+   * la mémoire décide (`IGNORER_DEMANDE`). Une ligne retirée reste visible,
+   * grisée, et sort du total comme du devis — rien ne disparaît en silence.
+   */
+  const [retraitLigne, setRetraitLigne] = useState<Record<number, boolean>>({});
   /** Identifiant de la variante retenue à la main. Clé : indice de ligne. */
   const [varianteSysteme, setVarianteSysteme] = useState<Record<number, string>>({});
   /** Surface corrigée à la main, en m². Clé : indice de ligne. */
@@ -1562,7 +1569,7 @@ const [contratOdoo, setContratOdoo] = useState<
     setMatsNeufsPlan(matsNeufs);
     setChoixProduit({}); setChoixOdoo({}); setChoixOdooPlus({}); setRefusOdoo(new Set()); setDcClientId(''); setDcExclues({}); setDcPrix({}); setDcDocClasse(false);
     odooDOfficeRef.current = new Set();
-    setQuantiteManuelle({}); setPrixManuel({}); setLibelleManuel({});
+    setQuantiteManuelle({}); setPrixManuel({}); setLibelleManuel({}); setRetraitLigne({});
     setResult(prev => prev ? { ...prev, lignes: documentDuPlan(planKadri.ensembles, lignes).lignes } : prev);
   }, [planKadri, documentDuPlan, matsNeufsPlan]);
   const choisirGammeKadri = useCallback((produit: string, gamme: GammeDirectionnelle) =>
@@ -1603,7 +1610,7 @@ const [contratOdoo, setContratOdoo] = useState<
       setPlanKadri({ ...planKadri, ensembles });
       setChoixProduit({}); setChoixOdoo({}); setChoixOdooPlus({}); setRefusOdoo(new Set());
       odooDOfficeRef.current = new Set();
-      setQuantiteManuelle({}); setPrixManuel({}); setLibelleManuel({});
+      setQuantiteManuelle({}); setPrixManuel({}); setLibelleManuel({}); setRetraitLigne({});
       setResult(prev => (prev ? { ...documentDuPlan(ensembles, lignes), typeDocument: prev.typeDocument } : prev));
     } finally {
       setRelecturePlan(false);
@@ -1674,7 +1681,7 @@ const [contratOdoo, setContratOdoo] = useState<
     setQuantiteManuelle({}); setPrixManuel({});
     setVarianteSysteme({}); setSurfaceSysteme({}); setOptionsSysteme({}); setVarianteDocument('');
     setSystemeManuel({}); setNoteSysteme({});
-    setLibelleManuel({});
+    setLibelleManuel({}); setRetraitLigne({});
     /* Les options d'ensemble sont indexées sur le RANG de la ligne : gardées
        d'une analyse à l'autre, elles cocheraient le support d'un panneau qui
        n'a rien à voir avec celui qu'on avait retenu. */
@@ -3471,10 +3478,34 @@ const [contratOdoo, setContratOdoo] = useState<
     (result?.lignes || []).forEach((l, i) => {
       if (estLigneSysteme(i)) return;
       const s = souvenir(texteDemande(l, i));
-      if (s) m.set(i, s);
+      if (s && !estDemandeRetiree(s)) m.set(i, s);
     });
     return m;
   }, [result, souvenir, texteDemande, estLigneSysteme, planKadri]);
+
+  /** La ligne part-elle au devis ? Le choix de l'écran, sinon la mémoire. */
+  const ligneRetiree = useCallback((i: number): boolean => {
+    const ecran = retraitLigne[i];
+    if (ecran != null) return ecran;
+    const l = result?.lignes?.[i];
+    return !!l && !planKadri && estDemandeRetiree(souvenir(texteDemande(l, i)));
+  }, [retraitLigne, result, planKadri, souvenir, texteDemande]);
+
+  /** Retire ou rétablit une ligne, et l'apprend pour la même demande. */
+  const basculerRetrait = useCallback((i: number, retirer: boolean) => {
+    setRetraitLigne(pr => ({ ...pr, [i]: retirer }));
+    const l = result?.lignes?.[i];
+    if (!l || planKadri) return;
+    const demande = texteDemande(l, i);
+    if (!demande.trim()) return;
+    const avant = souvenir(demande);
+    if (retirer) {
+      void retenirArticle(demande, { reference: IGNORER_DEMANDE, designation: 'ligne retirée de l’analyse' })
+        .then(err => { if (err) toast.error(`Retrait non mémorisé : ${err}`); });
+    } else if (estDemandeRetiree(avant)) {
+      void oublierDemande(demande);
+    }
+  }, [result, planKadri, texteDemande, souvenir]);
 
   const varianteDOffice = useMemo(() => {
     const m = new Map<number, typeof produits[number]>();
@@ -3498,11 +3529,22 @@ const [contratOdoo, setContratOdoo] = useState<
     /* Souvenir d'un article Odoo absent du catalogue : il est retenu par la
        sélection Odoo (fiche lue à code exact), pas par un voisin local. */
     if (memoireDeLigne.has(i) && !varianteDOffice.has(i)) return undefined;
-    /* Code Odoo posé par une règle (neutre ISOMARK, pigment 2,5 kg) : la fiche
-       lue par ce code fait foi, jamais un voisin local (PIGMENT2KG). */
-    if (result?.lignes?.[i]?.referenceImposee) return undefined;
+    /* Code posé par une règle (neutre ISOMARK, pigment 2,5 kg) : la fiche
+       Odoo lue par ce code EXACT fait foi ; à défaut, l'article MonCRM de
+       même référence — `PIGMENT2,5KG.L3016` est la teinte RAL 3016 de la
+       fiche `PIGMENT2,5KG`, absente d'Odoo (29/11) : son prix est celui de
+       MonCRM et l'envoi la passe en négoce. Jamais un voisin (PIGMENT2KG,
+       PIGMENT25KG). */
+    const imposee = result?.lignes?.[i];
+    if (imposee?.referenceImposee) {
+      const ref = String(imposee.reference || '').trim().toUpperCase();
+      if (!ref || fichesOdoo[ref]) return undefined;
+      const base = ref.replace(/\.L\d{4}$/, '');
+      return (produitsParCode.get(ref.split('.')[0]) ?? [])
+        .find(p => [ref, base].includes(String(p.reference || '').trim().toUpperCase()));
+    }
     return varianteDOffice.get(i) ?? rapprochements.get(i)?.meilleur;
-  }, [choixProduit, produits, rapprochements, varianteDOffice, memoireDeLigne, result]);
+  }, [choixProduit, produits, rapprochements, varianteDOffice, memoireDeLigne, result, fichesOdoo, produitsParCode]);
 
   /* ── Devis fournisseur ─────────────────────────────────────────────────── */
 
@@ -4414,6 +4456,7 @@ const [contratOdoo, setContratOdoo] = useState<
     const detail: { texte: string; montant: number; explication: string }[] = [];
     let total = 0;
     result.lignes.forEach((l, i) => {
+      if (ligneRetiree(i)) return;
       const cle = `d${i}`;
       const ref = choixOdoo[i]?.reference
         || produitDeLigne(i)?.referenceOdoo || produitDeLigne(i)?.reference || '';
@@ -4448,6 +4491,7 @@ const [contratOdoo, setContratOdoo] = useState<
     const lignesGamme: LigneGamme[] = [];
     const clientPort = clients.find(c => c.id === creerDevisClientId);
     result.lignes.forEach((l, i) => {
+      if (ligneRetiree(i)) return;
       const cle = `d${i}`;
       const odoo = choixOdoo[i];
       const local = produitDeLigne(i);
@@ -4500,7 +4544,7 @@ const [contratOdoo, setContratOdoo] = useState<
       }
     };
     result.lignes.forEach((l, i) => {
-      if (!systemesDetectes.has(i)) return;
+      if (!systemesDetectes.has(i) || ligneRetiree(i)) return;
       for (const ls of lignesSystemeDe(i, l.quantite)) {
         const p = ls.composant.produitId ? produitParId(produits, ls.composant.produitId) : undefined;
         composantAuPort(p, quantiteComposant(i, ls), `d${i}:${ls.composant.id}`);
@@ -4522,7 +4566,7 @@ const [contratOdoo, setContratOdoo] = useState<
       : null;
   }, [result, livraison.dpt, choixOdoo, produitDeLigne, quantiteManuelle, prixManuel,
       systemesDetectes, lignesSystemeDe, quantiteComposant, produits,
-      chiffrageDocument, produitDocument, quantiteDocument, clients, creerDevisClientId]);
+      chiffrageDocument, produitDocument, quantiteDocument, clients, creerDevisClientId, ligneRetiree]);
 
   /* Date de la dernière synchronisation réussie. Une grille périmée est
      indiscernable d'une grille à jour : il faut la montrer. */
@@ -5015,6 +5059,9 @@ const [contratOdoo, setContratOdoo] = useState<
            d'abord, la recherche par mots ensuite. */
         const brute = String(l.reference || '').trim().toUpperCase();
         const exacte = brute ? fichesOdoo[brute] : undefined;
+        /* Un code posé par une règle n'accepte que lui-même : la recherche par
+           mots ramenait PIGMENT25KG.L3016 — 25 kg — pour un pigment de 2,5 kg. */
+        if (l.referenceImposee && !exacte) return;
         /* Même contrôle qu'à l'affichage : une proposition qu'on n'aurait pas
            montrée ne doit pas être retenue d'office dans son dos. */
         const props = exacte
@@ -5710,7 +5757,7 @@ const [contratOdoo, setContratOdoo] = useState<
       const demande = texteDemande(l, i);
       return demande ? ls.map((x, j) => (j === k ? { ...x, demandeClient: demande } : x)) : ls;
     };
-    const lignes: LigneDevis[] = (result?.lignes ?? []).flatMap((l, i) => [...enteteDuPlan(i), ...avecDemande(i, l, ((): LigneDevis[] => {
+    const lignes: LigneDevis[] = (result?.lignes ?? []).flatMap((l, i) => ligneRetiree(i) ? [] : [...enteteDuPlan(i), ...avecDemande(i, l, ((): LigneDevis[] => {
       const cle = `d${i}`;
       if (systemeDocument?.zones.has(i)) {
         /* Une zone ne part pas seule : la première porte le bloc entier. Sans
@@ -5790,9 +5837,14 @@ const [contratOdoo, setContratOdoo] = useState<
           note: l.description || undefined,
         }, ...lignesOptionsEnsemble(i, l)];
       }
+      /* La teinte que la LIGNE nomme (« PIGMENT2,5KG.L3016 », « RAL 3016 ») :
+         sans elle, un pigment partait dans la première teinte de sa fiche. */
+      const ralLigne = ralsNommes(texteDemande(l, i));
+      const teinteLigne = p && ralLigne.length === 1 ? teinteDemandee(p, ralLigne[0]) : undefined;
       return [{
         id: generateId(),
         produitId: p?.id,
+        ...(teinteLigne ? { variantesChoisies: { [teinteLigne.dimensionId]: teinteLigne.valeur } } : {}),
         /* L'ARTICLE NOMME LA LIGNE, PAS LA DEMANDE.
            « mât 1.50M », « plot PVC », « ensemble plot PVC + Mât + Brides
            80×40 en 2.50M » : c'est ainsi que le client écrit, et c'est ce qui
@@ -7730,6 +7782,27 @@ const [contratOdoo, setContratOdoo] = useState<
                                   </div>
                                 );
                               }
+                              /* LIGNE RETIRÉE : grisée, hors total et hors
+                                 devis, jamais effacée — un clic la rétablit.
+                                 Retirée par la mémoire, elle le dit. */
+                              if (ligneRetiree(i)) {
+                                const parMemoire = retraitLigne[i] == null;
+                                return (
+                                  <div key={i} id={`ligne-demande-${i}`}
+                                    className="rounded-lg border border-dashed border-border p-2 flex items-center gap-2 text-xs text-muted-foreground">
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] bg-muted">retirée</span>
+                                    <span className="flex-1 min-w-0 truncate line-through">
+                                      {libelleManuel[i] || [l.reference, l.description].filter(Boolean).join(' ')}
+                                      {l.quantite ? ` × ${l.quantite}` : ''}
+                                    </span>
+                                    {parMemoire && <span className="text-[11px]">déjà retirée sur une demande identique</span>}
+                                    <button type="button" onClick={() => basculerRetrait(i, false)}
+                                      className="flex items-center gap-1 rounded px-1.5 py-0.5 text-primary hover:bg-primary/10">
+                                      <RotateCcw className="w-3 h-3" />Rétablir
+                                    </button>
+                                  </div>
+                                );
+                              }
                               const candidats = candidatsPour(i);
                               const retenu = produitDeLigne(i);
                               const rap = rapprochements.get(i);
@@ -7786,7 +7859,8 @@ const [contratOdoo, setContratOdoo] = useState<
                                         ce qui n'a pas été trouvé. Un « à choisir »
                                         explicite vaut mieux qu'un article retenu
                                         au hasard et chiffré avec assurance. */}
-                                    {!sysRap && !choixProduit[i] && rap && rap.confiance !== 'sure' && (
+                                    {!sysRap && !choixProduit[i] && rap && rap.confiance !== 'sure'
+                                      && !(l.referenceImposee && retenu) && (
                                       <span className="ml-auto text-[11px] text-destructive">
                                         à choisir — {rap.pourquoi}
                                       </span>
@@ -7802,6 +7876,16 @@ const [contratOdoo, setContratOdoo] = useState<
                                       <span className="ml-auto text-[11px] text-primary">
                                         {sysRap.pourquoi}
                                       </span>
+                                    )}
+                                    {/* Retirer la ligne : elle sort du devis, et
+                                        la même demande arrivera retirée la
+                                        prochaine fois (`IGNORER_DEMANDE`). */}
+                                    {!planKadri && (
+                                      <button type="button" onClick={() => basculerRetrait(i, true)}
+                                        title="Retirer cette ligne du devis (retenu pour une demande identique)"
+                                        className="shrink-0 rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
                                     )}
                                   </div>
 
@@ -8836,7 +8920,7 @@ const [contratOdoo, setContratOdoo] = useState<
                                 (result?.lignes || []).map((l, i) => {
                                   /* Une ligne système est chiffrée par ses
                                      composants : ses panneaux y sont déjà. */
-                                  if (estLigneSysteme(i)) return null;
+                                  if (estLigneSysteme(i) || ligneRetiree(i)) return null;
                                   const p = produitDeLigne(i);
                                   const odoo = choixOdoo[i];
                                   const texte = p
@@ -8987,6 +9071,7 @@ const [contratOdoo, setContratOdoo] = useState<
                                * chantier de résine à 3 912 € s'affichait donc à
                                * 0,00 €. */
                               const totalDemande = (result?.lignes ?? []).reduce((t, l, i) => {
+                                if (ligneRetiree(i)) return t;
                                 if (systemesDetectes.has(i)) return t + totalSystemeDe(i, l.quantite);
                                 if (systemeDocument?.zones.has(i)) return i === premiereZone ? t + totalDocument : t;
                                 const cle = `d${i}`;

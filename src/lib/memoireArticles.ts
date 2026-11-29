@@ -64,8 +64,19 @@ export function cleDemande(texte: string): string {
   return [...new Set(mots)].sort().join(' ');
 }
 
+/**
+ * LA LIGNE RETIRÉE (29/11) : une demande que l'utilisateur a retirée de
+ * l'analyse se retient sous cette référence, qui n'est aucun article. À la
+ * demande suivante identique, la ligne arrive déjà retirée — grisée, avec
+ * « Rétablir », jamais effacée en silence. La rétablir oublie le souvenir.
+ */
+export const IGNORER_DEMANDE = '—RETIRÉE—';
+export const estDemandeRetiree = (m: Pick<MemoireArticle, 'reference'> | undefined): boolean =>
+  m?.reference === IGNORER_DEMANDE;
+
 /** L'article du catalogue local que désigne un souvenir, s'il y est. */
 export function produitDeMemoire(m: MemoireArticle, produits: Produit[]): Produit | undefined {
+  if (estDemandeRetiree(m)) return undefined;
   return (m.produitId ? produitParId(produits, m.produitId) : undefined)
     ?? produitParReference(produits, m.reference);
 }
