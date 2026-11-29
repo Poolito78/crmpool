@@ -42,6 +42,7 @@ Public Sub AppliquerDrapeaux()
     Dim envoyes   As Object
     Dim limite    As Date
     Dim v         As Variant
+    Dim deplace   As Object
 
     dernierPassageDrapeaux = Now
     limite = Now - JOURS_MAX
@@ -72,7 +73,11 @@ Public Sub AppliquerDrapeaux()
     For Each v In aArchiver
         v.ClearTaskFlag
         v.Save
-        v.Move archive
+        ' Deplace, le mail change d'EntryID : le nouveau est note pour
+        ' "Ouvrir dans Outlook" (NoterNouvelEmplacement, ExporterMailsNonLus).
+        Set deplace = Nothing
+        Set deplace = v.Move(archive)
+        If Not deplace Is Nothing Then NoterNouvelEmplacement deplace
     Next v
     On Error GoTo 0
     NettoyerArchive archive

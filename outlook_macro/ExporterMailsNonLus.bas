@@ -276,10 +276,13 @@ End Function
 ' Range tout fichier du dossier qui n'est pas dans la liste. Les noms sont lus
 ' d'abord : Dir ne supporte pas d'etre rappele en cours de parcours.
 Private Function RangerHorsListe(ByVal presents As Object) As Long
-    Dim noms As New Collection
-    Dim f    As String
-    Dim v    As Variant
+    Dim noms   As New Collection
+    Dim sortis As Object
+    Dim f      As String
+    Dim v      As Variant
 
+    Set sortis = CreateObject("Scripting.Dictionary")
+    sortis.CompareMode = 1                                             ' vbTextCompare
     f = Dir(DossierMailsCRM() & "*.msg")
     Do While f <> ""
         noms.Add f
@@ -287,10 +290,60 @@ Private Function RangerHorsListe(ByVal presents As Object) As Long
     Loop
     For Each v In noms
         If Not presents.Exists(CStr(v)) Then
-            If RangerMail(CStr(v)) Then RangerHorsListe = RangerHorsListe + 1
+            If RangerMail(CStr(v)) Then
+                RangerHorsListe = RangerHorsListe + 1
+                sortis(CStr(v)) = True
+            End If
         End If
     Next v
+    If sortis.Count > 0 Then ReindexerArchive sortis
 End Function
+
+' ------------------------------------------------------------
+' Un mail DEPLACE change d'EntryID (Exchange) : l'ancien lien "Ouvrir dans
+' Outlook" repond "Nous ne pouvons pas ouvrir cet element" (P30217, 29/11).
+' On note le nouvel EntryID a la suite ; MonCRM retient la DERNIERE ligne d'un
+' nom (lireIndexOutlook). Appelee aussi par DrapeauxAgentMail apres "Ranger".
+Public Sub NoterNouvelEmplacement(ByVal it As Object)
+    Dim f   As Integer
+    Dim nom As String
+    On Error Resume Next
+    nom = NomDuMail(it)
+    f = FreeFile
+    Open DossierMailsCRM() & "entryids.txt" For Append As #f
+    Print #f, nom & vbTab & it.entryId
+    Close #f
+    If indexMails <> "" Then indexMails = indexMails & nom & vbTab & it.entryId & vbCrLf
+End Sub
+
+' Les mails sortis de la boite et ranges : s'ils sont dans Archive (archives
+' depuis Outlook), leur nouvel EntryID est note. Classes ailleurs : non suivis.
+Private Sub ReindexerArchive(ByVal noms As Object)
+    Const JOURS_MAX As Integer = 30
+    Dim archive As Object
+    Dim liste   As Object
+    Dim it      As Object
+    Dim limite  As Date
+    Dim nom     As String
+
+    On Error Resume Next
+    Set archive = Application.GetNamespace("MAPI").GetDefaultFolder(6).Parent.Folders("Archive")
+    If archive Is Nothing Then Exit Sub
+    limite = Now - JOURS_MAX
+    Set liste = archive.Items
+    liste.Sort "[ReceivedTime]", True
+    For Each it In liste
+        If it.Class = 43 Then                                          ' olMail
+            If it.ReceivedTime < limite Then Exit For
+            nom = NomDuMail(it)
+            If noms.Exists(nom) Then
+                NoterNouvelEmplacement it
+                noms.Remove nom
+                If noms.Count = 0 Then Exit For
+            End If
+        End If
+    Next it
+End Sub
 
 ' Passe le fichier dans Traites. Jamais de suppression, sauf un doublon exact
 ' de nom deja present dans Traites.
