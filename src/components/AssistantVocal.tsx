@@ -178,6 +178,10 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
   const { clients, devis, produits, produitsCharges, commandesClient } = useCRM();
 
   const [interim, setInterim] = useState('');
+  /** Ce que le micro reçoit : le panneau dit « J'entends… » quand du son arrive. */
+  const [micro, setMicro] = useState<'demarrage' | 'ouvert' | 'son'>('demarrage');
+  /** Ce qui empêche d'entendre (silences, échec du moteur), affiché en clair. */
+  const [alerte, setAlerte] = useState<string | null>(null);
   const [journal, setJournal] = useState<Ligne[]>([]);
   const [resultats, setResultats] = useState<Resultats | null>(null);
   const [aide, setAide] = useState(false);
@@ -733,6 +737,10 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
     let vivant = true;
     let recog: SpeechRecognition | null = null;
     let relance: ReturnType<typeof setTimeout> | undefined;
+    /* Silences d'affilée (`no-speech`) : Chrome les relance sans rien dire, si
+       bien qu'un micro coupé ou mal choisi laissait « J'écoute » à l'écran pour
+       toujours. Au deuxième, le panneau le dit. */
+    let silences = 0;
 
     const demarrer = () => {
       if (!vivant || parleRef.current || recog) return;
@@ -740,7 +748,12 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
       r.lang = 'fr-FR';
       r.continuous = true;
       r.interimResults = true;
+      r.onaudiostart = () => setMicro(m => (m === 'demarrage' ? 'ouvert' : m));
+      r.onsoundstart = () => { setMicro('son'); setAlerte(null); };
+      r.onsoundend = () => setMicro('ouvert');
       r.onresult = (e: SpeechRecognitionEvent) => {
+        silences = 0;
+        setAlerte(null);
         let encours = '';
         for (let i = e.resultIndex; i < e.results.length; i++) {
           const res = e.results[i];
@@ -758,15 +771,33 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
           toast.error('Reconnaissance vocale indisponible (réseau)');
           vivant = false;
           onArretRef.current();
+        } else if (e.error === 'no-speech') {
+          silences++;
+          if (silences >= 2) setAlerte("Je n'entends rien. Vérifiez que le micro n'est pas coupé et que Chrome utilise le bon (icône micro à droite de la barre d'adresse).");
+        } else if (e.error !== 'aborted') {
+          setAlerte(`La reconnaissance vocale a échoué (${e.error}) — je réessaie.`);
         }
         // no-speech, aborted : la relance de `onend` s'en charge.
       };
       // Chrome coupe l'écoute après un silence : on la relance tant que l'assistant est allumé.
       r.onend = () => {
+        /* Seulement si c'est encore LUI : un ancien moteur coupé pendant que
+           l'assistant parlait finit APRÈS le démarrage du suivant ; effacer
+           alors `recog` en lançait un troisième, qui coupait le deuxième, et
+           ainsi de suite — le micro ne restait jamais ouvert. */
+        if (recog !== r) return;
         recog = null;
         if (vivant && !parleRef.current) relance = setTimeout(demarrer, 300);
       };
-      try { r.start(); recog = r; } catch { /* déjà en cours */ }
+      try {
+        r.start();
+        recog = r;
+      } catch (err) {
+        /* Avant, l'échec était avalé : rien ne relançait et le panneau disait
+           « J'écoute » sur un micro fermé. */
+        setAlerte(`Le micro n'a pas pu démarrer (${err instanceof Error ? err.message : String(err)}) — je réessaie.`);
+        relance = setTimeout(demarrer, 1000);
+      }
     };
 
     controle.current = {
@@ -799,7 +830,10 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
         </span>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold leading-tight">Assistant vocal</p>
-          <p className="text-[11px] text-muted-foreground leading-tight">{parle ? 'Je parle…' : 'J\'écoute — dites « aide »'}</p>
+          <p className="text-[11px] text-muted-foreground leading-tight">{parle ? 'Je parle…'
+            : micro === 'demarrage' ? 'Ouverture du micro…'
+            : micro === 'son' ? 'J\'entends…'
+            : 'J\'écoute — dites « aide »'}</p>
         </div>
         <button type="button" onClick={() => changerVoix(!voix)} title={voix ? 'Couper la voix' : 'Lire les réponses à voix haute'} className="p-1.5 rounded-md text-muted-foreground hover:bg-muted">
           {voix ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
@@ -822,6 +856,7 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
           })} title={l.texte}>{l.texte}</p>
         ))}
         <p className="italic text-muted-foreground min-h-[1rem]">{interim}</p>
+        {alerte && <p className="text-amber-700 dark:text-amber-400">{alerte}</p>}
       </div>
 
       {captureDictee?.() && (
