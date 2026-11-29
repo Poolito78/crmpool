@@ -338,6 +338,24 @@ describe('corrigerTriFournisseur — la commande d’achat P…', () => {
     expect(corrigerTriFournisseur(tri('commande'), m, [], [])?.categorie).toBe('commande_achat');
     expect(corrigerTriFournisseur(tri('autre'), m, [], [])?.categorie).toBe('autre');
   });
+  it('« Tremco CPG France-Confirmation commande » d’une fiche fournisseur : commande d’achat', () => {
+    const m = { sujet: 'Tremco CPG France-Confirmation commande 0700545165', deEmail: 'catherine.lebeau@tremcocpg.com', corps: '' };
+    const fournisseurs = [{ email: 'catherine.lebeau@tremcocpg.com' }];
+    expect(corrigerTriFournisseur(tri('commande'), m, fournisseurs, [])?.categorie).toBe('commande_achat');
+    expect(corrigerTriFournisseur(tri('autre'), m, fournisseurs, [])?.categorie).toBe('commande_achat');
+    expect(corrigerTriFournisseur(tri('devis_fournisseur'), m, fournisseurs, [])?.categorie).toBe('commande_achat');
+    /* Un même domaine que la fiche suffit. */
+    expect(corrigerTriFournisseur(tri('commande'), { ...m, deEmail: 'adv@tremcocpg.com' }, fournisseurs, [])?.categorie).toBe('commande_achat');
+  });
+  it('sans fiche fournisseur, ou venant d’un client, la commande reste client', () => {
+    const m = { sujet: 'Confirmation commande 0700545165', deEmail: 'achat@client.fr', corps: '' };
+    expect(corrigerTriFournisseur(tri('commande'), m, [], [])?.categorie).toBe('commande');
+    expect(corrigerTriFournisseur(tri('commande'), m, [{ email: 'achat@client.fr' }], [{ email: 'achat@client.fr' } as never])?.categorie).toBe('commande');
+  });
+  it('un devis de fournisseur sans mot de confirmation reste un devis', () => {
+    const m = { sujet: 'Votre devis 4521', deEmail: 'catherine.lebeau@tremcocpg.com', corps: '' };
+    expect(corrigerTriFournisseur(tri('devis_fournisseur'), m, [{ email: 'catherine.lebeau@tremcocpg.com' }], [])?.categorie).toBe('devis_fournisseur');
+  });
   it('une demande de devis qui cite un P… reste une demande', () => {
     const m = { sujet: 'Demande de prix suite P30217', deEmail: 'a@client.fr', corps: '' };
     expect(corrigerTriFournisseur(tri('demande_devis'), m, [], [])?.categorie).toBe('demande_devis');

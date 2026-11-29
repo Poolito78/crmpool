@@ -177,7 +177,7 @@ Pour CHAQUE mail fourni, rends un objet JSON :
   "suite_devis" (question, relance, modification ou réponse sur un devis que nous avons envoyé),
   "devis_fournisseur" (un FOURNISSEUR nous envoie SON devis, son offre de prix, sa proforma ou son tarif — adressé à ISOSIGN / ISOFLOOR / ISOMARK, ex. « Devis DV5308 pour ISOSIGN » : c'est un achat, jamais une demande de devis),
   "commande" (un CLIENT nous passe commande, accord, commande ferme, accusé de réception d'une commande client AF…),
-  "commande_achat" (une commande que NOUS passons à un fournisseur : bon de commande d'achat, numéro P suivi de 5 chiffres, ex. « Commande (Ref P30217) »),
+  "commande_achat" (une commande que NOUS passons à un fournisseur : bon de commande d'achat, numéro P suivi de 5 chiffres, ex. « Commande (Ref P30217) » ; ET la confirmation ou l'accusé de réception qu'un FOURNISSEUR nous envoie pour notre commande, ex. « Tremco CPG France-Confirmation commande 0700545165 »),
   "autre" (tout le reste : publicité, newsletter, interne, facture fournisseur, notification automatique…) ;
 - "confiance" : 0 à 100 ;
 - "resume" : 1 à 2 phrases en français, factuelles ;
@@ -298,12 +298,39 @@ export function corrigerTriFournisseur(
   clients: ClientAvecContacts[],
 ): TriMail | undefined {
   if (t && estCommandeAchat(t, m)) return { ...t, categorie: 'commande_achat' };
+  if (t && confirmationFournisseur(t, m, fournisseurs, clients)) return { ...t, categorie: 'commande_achat' };
   if (!t || (t.categorie !== 'demande_devis' && t.categorie !== 'autre')) return t;
   const parObjet = DEVIS_POUR_NOUS.test(m.sujet) && !/\bdemande\b/i.test(m.sujet);
   if (parObjet || estAdresseFournisseur(m.deEmail, fournisseurs, clients)) {
     return { ...t, categorie: 'devis_fournisseur' };
   }
   return t;
+}
+
+/* « Confirmation commande », « Accusé de réception de commande », « ARC »,
+   « Order confirmation » : ce qu'un fournisseur renvoie sur NOTRE commande. */
+const CONFIRMATION_COMMANDE = /\b(confirmation|accus[ée] de r[ée]ception|AR)\b[^\n]{0,30}\bcommande\b|\border (confirmation|acknowledg(e)?ment)\b|\bARC\b/i;
+
+/**
+ * « Tremco CPG France-Confirmation commande 0700545165 » (18/11) passait en
+ * « Commande client » : c'est l'accusé d'un FOURNISSEUR sur notre achat.
+ * Commande d'achat quand :
+ *  - le tri dit « commande » et l'expéditeur est une fiche FOURNISSEUR
+ *    (adresse ou domaine, et d'aucun client) ;
+ *  - ou l'objet annonce une confirmation / un accusé de commande, venu d'une
+ *    fiche fournisseur, quel que soit le tri (« autre », « devis fournisseur »).
+ * Notre propre accusé (« ISOSIGN SAS (MS) Commande (Ref AF…) », envoyé par une
+ * assistante) part d'ISOSIGN, jamais d'une fiche fournisseur : il reste client.
+ */
+function confirmationFournisseur(
+  t: TriMail,
+  m: Pick<MailATrier, 'sujet' | 'deEmail'>,
+  fournisseurs: { email?: string }[],
+  clients: ClientAvecContacts[],
+): boolean {
+  if (t.categorie === 'commande_achat' || t.categorie === 'demande_devis' || t.categorie === 'suite_devis') return false;
+  if (!estAdresseFournisseur(m.deEmail, fournisseurs, clients)) return false;
+  return t.categorie === 'commande' || CONFIRMATION_COMMANDE.test(m.sujet);
 }
 
 /** L'adresse (sinon son domaine, s'il désigne une société) d'une fiche fournisseur, et d'aucun client. */

@@ -1204,7 +1204,10 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
                   {t?.categorie === 'commande_achat' ? (
                     commande?.achat
                       ? <span>Fournisseur : <strong>{commande.odoo.nom}</strong><span className="text-muted-foreground"> (commande d'achat Odoo {commande.numero})</span></span>
-                      : <span className="text-muted-foreground">Commande d'achat{dossiersOdoo.some(n => n.modele === 'purchase.order') ? '' : ' — aucun numéro P… lu'}</span>
+                      : t.societe && !/\b(isosign|isofloor|isomark)\b/i.test(t.societe)
+                        /* L'accusé d'un fournisseur (« Tremco CPG France SAS ») : c'est lui qui écrit. */
+                        ? <span>Fournisseur : <strong>{t.societe}</strong><span className="text-muted-foreground"> (commande d'achat)</span></span>
+                        : <span className="text-muted-foreground">Commande d'achat{dossiersOdoo.some(n => n.modele === 'purchase.order') ? '' : ' — aucun numéro P… lu'}</span>
                   ) : cl.client ? (
                     <span>Client : <strong>{cl.client.societe || cl.client.nom}</strong>
                       <span className="text-muted-foreground"> ({cl.comment === 'adresse' ? 'adresse connue' : cl.comment === 'personne' ? 'même personne' : cl.comment === 'commande' ? `client de la commande Odoo ${commande?.numero ?? ''}` : 'même domaine'})</span>
