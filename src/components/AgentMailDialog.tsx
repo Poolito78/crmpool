@@ -513,6 +513,25 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
     } catch (e) { echec(e); } finally { setEnCours(null); }
   };
 
+  /* « Supprimer » : le mail part dans les Éléments supprimés d'Outlook (ordre
+     SUPPRIMER, appliqué par DrapeauxAgentMail) — récupérable, jamais effacé
+     pour de bon. Ici, son .msg passe dans Traites : un fichier de mail n'est
+     jamais détruit (règle de l'Agent mail), il se retrouve dans « Traités ». */
+  const supprimer = async (m: MailAgent) => {
+    if (!m.duDossier || !dossierOuvert || !m.fichier) return;
+    setEnCours(m.id);
+    try {
+      await rangerTraite(dossierOuvert, m.fichier);
+      retirerId(CLE_DRAPEAUX, m.id);
+      setMails(memoire.mails.filter(x => x.id !== m.id));
+      try {
+        await ecrireCommandesOutlook(dossierOuvert, [{ action: 'SUPPRIMER', nom: m.fichier.name }]);
+        lancerMacroOutlook();
+        toast.success('Mail supprimé : dans Outlook, il passe dans « Éléments supprimés ».');
+      } catch (e) { toast.warning(`Mail retiré d'ici, mais non supprimé dans Outlook : ${(e as Error).message}`); }
+    } catch (e) { echec(e); } finally { setEnCours(null); }
+  };
+
   /* Sans EntryID (mail glissé, ou exporté avant l'index) : une copie du .msg,
      qu'Outlook ouvre — on peut y répondre, mais ce n'est pas le mail de la boîte. */
   const ouvrirCopie = async (m: MailAgent) => {
@@ -1271,6 +1290,12 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
                   <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" onClick={() => ecarter(m)} title="Ne plus le proposer ici">
                     <EyeOff className="w-3.5 h-3.5 mr-1" />Écarter
                   </Button>
+                  {m.duDossier && dossierOuvert && (
+                    <Button size="sm" variant="ghost" className="h-7 text-xs text-destructive hover:text-destructive" disabled={occupe} onClick={() => supprimer(m)}
+                      title="Supprimer dans Outlook (le mail passe dans « Éléments supprimés », récupérable) et le retirer d'ici (il reste dans « Traités »)">
+                      <Trash2 className="w-3.5 h-3.5 mr-1" />Supprimer
+                    </Button>
+                  )}
                 </div>
               </div>
             );

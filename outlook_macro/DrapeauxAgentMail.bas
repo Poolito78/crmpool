@@ -12,6 +12,8 @@
 '   DRAPEAU  : demande de devis a realiser -> drapeau "aujourd'hui".
 '   RETIRER  : mail ecarte dans MonCRM -> retire le drapeau pose ici.
 '   ARCHIVER : "Ranger (traite)" dans MonCRM -> retire le drapeau, archive.
+'   SUPPRIMER: "Supprimer" dans MonCRM -> retire le drapeau, le mail part dans
+'              les Elements supprimes (Delete : recuperable, jamais definitif).
 '
 '  Le drapeau tombe aussi tout seul quand le mail est repondu, ou archive depuis
 '  Outlook. Le devis envoye par MonCRM est un brouillon .eml : Outlook ne marque
@@ -36,6 +38,7 @@ End Sub
 Public Sub AppliquerDrapeaux()
     Dim commandes As Object
     Dim aArchiver As New Collection
+    Dim aSupprimer As New Collection
     Dim liste     As Object
     Dim it        As Object
     Dim archive   As Object
@@ -53,7 +56,7 @@ Public Sub AppliquerDrapeaux()
     For Each it In liste
         If it.Class = 43 Then                                          ' olMail
             If it.ReceivedTime < limite Then Exit For
-            AppliquerCommande it, commandes, aArchiver
+            AppliquerCommande it, commandes, aArchiver, aSupprimer
             If it.FlagRequest = TEXTE_DRAPEAU Then
                 If EstRepondu(it) Then
                     RetirerNotreDrapeau it
@@ -67,6 +70,13 @@ Public Sub AppliquerDrapeaux()
     Next it
 
     ' Apres la boucle : deplacer un mail pendant le parcours en saute un autre.
+    On Error Resume Next
+    For Each v In aSupprimer
+        RetirerNotreDrapeau v
+        v.Delete                                                       ' -> Elements supprimes
+    Next v
+    On Error GoTo 0
+
     Set archive = DossierArchive()
     If archive Is Nothing Then Exit Sub
     On Error Resume Next
@@ -83,7 +93,7 @@ Public Sub AppliquerDrapeaux()
     NettoyerArchive archive
 End Sub
 
-Private Sub AppliquerCommande(ByVal it As Object, ByVal commandes As Object, ByVal aArchiver As Collection)
+Private Sub AppliquerCommande(ByVal it As Object, ByVal commandes As Object, ByVal aArchiver As Collection, ByVal aSupprimer As Collection)
     Dim nom As String
     nom = NomDuMail(it)
     If Not commandes.Exists(nom) Then Exit Sub
@@ -100,6 +110,8 @@ Private Sub AppliquerCommande(ByVal it As Object, ByVal commandes As Object, ByV
             RetirerNotreDrapeau it
         Case "ARCHIVER"
             aArchiver.Add it
+        Case "SUPPRIMER"
+            aSupprimer.Add it
     End Select
 End Sub
 

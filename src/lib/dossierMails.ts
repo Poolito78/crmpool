@@ -222,7 +222,8 @@ export async function rangerTraite(dossier: FileSystemDirectoryHandle, f: File):
  * nom d'un .msg ne porte aucun caractère au-delà de 255 (`NomFichierMail`).
  */
 const FICHIER_COMMANDES = 'commandes-outlook.txt';
-export type ActionOutlook = 'DRAPEAU' | 'RETIRER' | 'ARCHIVER';
+/** SUPPRIMER : le mail part dans les Éléments supprimés d'Outlook (récupérable). */
+export type ActionOutlook = 'DRAPEAU' | 'RETIRER' | 'ARCHIVER' | 'SUPPRIMER';
 
 export async function ecrireCommandesOutlook(
   dossier: FileSystemDirectoryHandle,
