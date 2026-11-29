@@ -789,9 +789,16 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
             relance = setTimeout(demarrer, 300);
             return;
           }
-          setAlerte(
-            "J'entends du son, mais aucun mot n'est reconnu : le service de reconnaissance vocale ne répond pas. "
-            + 'Utilisez Google Chrome ou Edge (pas Brave, Opera ni Chromium), et vérifiez que le réseau ne bloque pas la reconnaissance vocale.');
+          /* Constaté le 29/11 : dans l'APPLI INSTALLÉE (fenêtre sans barre
+             d'adresse), Chrome 158 entend le son et ne rend jamais un mot ; le
+             même compte dans un onglet Chrome dicte normalement. */
+          const appliInstallee = window.matchMedia?.('(display-mode: standalone)').matches
+            || window.matchMedia?.('(display-mode: window-controls-overlay)').matches;
+          setAlerte(appliInstallee
+            ? "J'entends du son, mais aucun mot n'est reconnu : dans l'appli installée, Chrome ne renvoie pas la dictée. "
+              + 'Ouvrez MonCRM dans un onglet Chrome (crmpool.vercel.app) pour dicter.'
+            : "J'entends du son, mais aucun mot n'est reconnu : le service de reconnaissance vocale ne répond pas. "
+              + 'Utilisez Google Chrome ou Edge (pas Brave, Opera ni Chromium), et vérifiez que le réseau ne bloque pas la reconnaissance vocale.');
         }, 8000);
       };
       r.onsoundend = () => { trace('fin du son'); setMicro('ouvert'); };
