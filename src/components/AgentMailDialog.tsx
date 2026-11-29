@@ -70,6 +70,7 @@ import { cn } from '@/lib/utils';
 import { useCRM } from '@/lib/StoreContext';
 import { numerosOdooCites, ouvrirDansOdoo, clientsDesCommandes, LIBELLE_MODELE, type ClientCommandeOdoo } from '@/lib/numerosOdoo';
 import { rapprocherClient } from '@/lib/ventesOdoo';
+import { RACINE_AO, dossierAOPropose, dossiersAO, estSuiviMarche, libelleDossier, nomDossierValide } from '@/lib/dossiersAO';
 import { appelerGemini, texteGemini } from '@/lib/modelesIA';
 import {
   ConnexionRequise, compteMicrosoft, configMicrosoft, connecterMicrosoft,
@@ -77,7 +78,7 @@ import {
 } from '@/lib/microsoftGraph';
 import {
   DOSSIER_MAILS, copieEnMemoire, dernierExport, dernierPassage, dossierMails, dossierMailsDisponible, dossierTraites, ecrireCommandesOutlook, fichiersDuDossier,
-  idFichier, lancerMacroOutlook, lienOutlook, lireIndexOutlook, lireMailFichier, nomDossierMails, rangerTraite, remettreATraiter,
+  idFichier, lancerMacroOutlook, lienOutlook, lireDossiersOutlook, lireIndexOutlook, lireMailFichier, nomDossierMails, rangerTraite, remettreATraiter,
 } from '@/lib/dossierMails';
 import {
   type ClientDuMail, type MailAgent, type TriMail, CATEGORIE_MAIL, montantDuMail, cleDeFiltre, clientDuMail, contientTousLesMots, corrigerTriFournisseur, estFichierMail, invitationTri, lireTri,
@@ -169,6 +170,9 @@ const PAUSE_TRI_MS = 15 * 60 * 1000;
 /** Au-delà, la macro ne tourne plus (un week-end sans mail en fait 63 h). */
 const EXPORT_PERIME_MS = 72 * 3600 * 1000;
 
+/** Valeur du choix « + Nouveau dossier… » (aucun dossier Outlook ne s'appelle ainsi). */
+const NOUVEAU_AO = '__nouveau_dossier_ao__';
+
 const euros = (v: number) => v.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 
 const RANG = { demande_devis: 0, suite_devis: 1, devis_fournisseur: 2, commande: 3, commande_achat: 3.2, autre: 4 } as const;
@@ -245,6 +249,10 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
   const [odoo, setOdoo] = useState<ReponseDevisOdoo | undefined>(memoire.odoo);
   const [erreurOdoo, setErreurOdoo] = useState('');
   const [clientsCommandes, setClientsCommandes] = useState(memoire.clientsCommandes);
+  /* Les dossiers Outlook où classer un suivi de marché (`dossiersAO.ts`). */
+  const [dossiersOutlook, setDossiersOutlook] = useState<string[]>([]);
+  const [choixAO, setChoixAO] = useState<Record<string, string>>({});
+  const [nouveauAO, setNouveauAO] = useState<Record<string, string>>({});
   const [pasCeDevis, setPasCeDevis] = useState(() => lireIds(CLE_PAS_CE_DEVIS));
   const [traites, setTraites] = useState(() => lireIds(CLE_TRAITES));
   const [ecartes, setEcartes] = useState(() => lireIds(CLE_ECARTES));
@@ -351,6 +359,7 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
       ];
       const index = await lireIndexOutlook(d);
       for (const m of mailsDossier) m.entryId = index.get(m.fichier!.name);
+      setDossiersOutlook(await lireDossiersOutlook(d));
       setBilanDossier({
         n: mailsDossier.length,
         heure: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
@@ -531,6 +540,25 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
         lancerMacroOutlook();
         toast.success('Mail supprimé : dans Outlook, il passe dans « Éléments supprimés ».');
       } catch (e) { toast.warning(`Mail retiré d'ici, mais non supprimé dans Outlook : ${(e as Error).message}`); }
+    } catch (e) { echec(e); } finally { setEnCours(null); }
+  };
+
+  /* Suivi de marché : le mail est déplacé dans son dossier Outlook (ordre
+     DEPLACER, appliqué par DrapeauxAgentMail, qui crée un dossier absent sous
+     ISO AO) ; ici, son .msg passe dans Traites, comme « Ranger ». */
+  const classerAO = async (m: MailAgent, chemin: string) => {
+    if (!m.duDossier || !dossierOuvert || !m.fichier || !chemin) return;
+    setEnCours(m.id);
+    try {
+      await rangerTraite(dossierOuvert, m.fichier);
+      retirerId(CLE_DRAPEAUX, m.id);
+      setMails(memoire.mails.filter(x => x.id !== m.id));
+      try {
+        await ecrireCommandesOutlook(dossierOuvert, [{ action: `DEPLACER|${chemin}`, nom: m.fichier.name }]);
+        lancerMacroOutlook();
+        toast.success(`Mail classé dans Outlook : ${chemin.split('\\').join(' › ')}.`);
+        if (!dossiersOutlook.includes(chemin)) setDossiersOutlook(d => [...d, chemin]);
+      } catch (e) { toast.warning(`Mail retiré d'ici, mais non classé dans Outlook : ${(e as Error).message}`); }
     } catch (e) { echec(e); } finally { setEnCours(null); }
   };
 
@@ -1265,6 +1293,42 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
                     </Button>
                   </div>
                 )}
+
+                {m.duDossier && dossierOuvert && estSuiviMarche(m.sujet) && (() => {
+                  const liste = dossiersAO(dossiersOutlook);
+                  const propose = dossierAOPropose(`${m.sujet} ${t?.chantier ?? ''}`, dossiersOutlook);
+                  const choix = choixAO[m.id] ?? propose ?? (liste.length ? '' : NOUVEAU_AO);
+                  const nom = nomDossierValide(nouveauAO[m.id] ?? t?.chantier ?? '');
+                  const cible = choix === NOUVEAU_AO ? (nom ? `${RACINE_AO}\\${nom}` : '') : choix;
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-md bg-muted/50 px-2 py-1.5 text-xs">
+                      <span className="font-medium">Suivi de marché :</span>
+                      <Select value={choix || undefined} onValueChange={v => setChoixAO(c => ({ ...c, [m.id]: v }))}>
+                        <SelectTrigger className="h-7 w-auto min-w-[12rem] text-xs"><SelectValue placeholder="Choisir le dossier ISO AO…" /></SelectTrigger>
+                        <SelectContent>
+                          {liste.map(c => (
+                            <SelectItem key={c} value={c} className="text-xs">
+                              {c.slice(RACINE_AO.length + 1).split('\\').join(' › ')}{c === propose ? ' (proposé)' : ''}
+                            </SelectItem>
+                          ))}
+                          <SelectItem value={RACINE_AO} className="text-xs">{RACINE_AO} (racine)</SelectItem>
+                          <SelectItem value={NOUVEAU_AO} className="text-xs">+ Nouveau dossier…</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      {choix === NOUVEAU_AO && (
+                        <Input className="h-7 w-48 text-xs" placeholder="ex. 62 - Hénin Carvin" value={nouveauAO[m.id] ?? t?.chantier ?? ''}
+                          onChange={e => setNouveauAO(n => ({ ...n, [m.id]: e.target.value }))} />
+                      )}
+                      <Button size="sm" variant="outline" className="h-7 text-xs" disabled={occupe || !cible} onClick={() => classerAO(m, cible)}
+                        title={cible ? `Déplacer le mail dans Outlook : ${cible.split('\\').join(' › ')}` : 'Choisir un dossier'}>
+                        <FolderOpen className="w-3.5 h-3.5 mr-1" />Classer dans {cible ? libelleDossier(cible) || RACINE_AO : 'ISO AO'}
+                      </Button>
+                      {!dossiersOutlook.length && (
+                        <span className="text-muted-foreground">Liste des dossiers Outlook pas encore lue : mettre la macro à jour.</span>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   {t?.categorie === 'commande_achat' ? null : t?.categorie === 'devis_fournisseur' ? (

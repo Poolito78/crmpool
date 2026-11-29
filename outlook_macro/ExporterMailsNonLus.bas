@@ -111,6 +111,7 @@ Public Sub ExporterMailsAgent(ByVal silencieux As Boolean)
     ' Boite vide a la lecture (hors ligne, profil en cours d'ouverture) : on ne
     ' range rien, sinon tout le dossier passerait pour sorti de la boite.
     If lus > 0 Then ranges = RangerHorsListe(presents)
+    EcrireDossiersOutlook
 
     If silencieux Then Exit Sub
 
@@ -201,6 +202,34 @@ End Sub
 Public Sub RepasserSiBesoin()
     Const MINUTES_ENTRE_PASSAGES As Integer = 10
     If Now - dernierScan >= MINUTES_ENTRE_PASSAGES / 1440 Then ExporterMailsAgent True
+End Sub
+
+' ------------------------------------------------------------
+' Les dossiers ou l'Agent mail peut classer un suivi de marche (MonCRM,
+' dossiersAO.ts) : "ISO AO" et ses sous-dossiers, sur 3 niveaux, un chemin
+' par ligne ("ISO AO\62 - Calais") dans dossiers-outlook.txt. Reecrit a
+' chaque passage : un dossier cree dans Outlook y apparait au suivant.
+Public Sub EcrireDossiersOutlook()
+    Const RACINE_AO As String = "ISO AO"
+    Dim racine As Object
+    Dim f      As Integer
+    On Error Resume Next
+    Set racine = Application.GetNamespace("MAPI").GetDefaultFolder(6).Parent.Folders(RACINE_AO)
+    If racine Is Nothing Then Exit Sub
+    PreparerDossiers
+    f = FreeFile
+    Open DossierMailsCRM() & "dossiers-outlook.txt" For Output As #f
+    EcrireSousDossiers f, racine, RACINE_AO, 3
+    Close #f
+End Sub
+
+Private Sub EcrireSousDossiers(ByVal f As Integer, ByVal dossier As Object, ByVal chemin As String, ByVal profondeur As Integer)
+    Dim sous As Object
+    Print #f, chemin
+    If profondeur <= 0 Then Exit Sub
+    For Each sous In dossier.Folders
+        EcrireSousDossiers f, sous, chemin & "\" & sous.Name, profondeur - 1
+    Next sous
 End Sub
 
 ' ------------------------------------------------------------

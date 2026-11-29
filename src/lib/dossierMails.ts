@@ -180,6 +180,20 @@ export async function lireIndexOutlook(dossier: FileSystemDirectoryHandle): Prom
 }
 
 /**
+ * Les dossiers Outlook où l'Agent mail peut classer (« ISO AO\62 - Calais »),
+ * écrits par la macro dans `dossiers-outlook.txt` à chaque passage (ANSI).
+ * Vide tant que la macro n'est pas à jour.
+ */
+export async function lireDossiersOutlook(dossier: FileSystemDirectoryHandle): Promise<string[]> {
+  try {
+    const f = await (await dossier.getFileHandle('dossiers-outlook.txt')).getFile();
+    const texte = new TextDecoder('windows-1252').decode(await f.arrayBuffer());
+    /* Noms EXACTS : « 77 - TZEN 2 MELUN » finit par une espace chez Outlook. */
+    return texte.split(/\r?\n/).filter(l => l.trim() !== '');
+  } catch { return []; }
+}
+
+/**
  * Rouvre le mail dans Outlook (`OUTLOOK.EXE /select`). Le protocole n'existe
  * pas d'office : `outlook_macro/lien-outlook.reg`, une fois par poste.
  * ⚠️ Un mail déplacé dans Outlook peut changer d'EntryID : le lien échoue.
@@ -223,7 +237,9 @@ export async function rangerTraite(dossier: FileSystemDirectoryHandle, f: File):
  */
 const FICHIER_COMMANDES = 'commandes-outlook.txt';
 /** SUPPRIMER : le mail part dans les Éléments supprimés d'Outlook (récupérable). */
-export type ActionOutlook = 'DRAPEAU' | 'RETIRER' | 'ARCHIVER' | 'SUPPRIMER';
+export type ActionOutlook = 'DRAPEAU' | 'RETIRER' | 'ARCHIVER' | 'SUPPRIMER'
+  /** Classer dans un dossier Outlook (« DEPLACER|ISO AO\62 - Calais », `dossiersAO.ts`). */
+  | `DEPLACER|${string}`;
 
 export async function ecrireCommandesOutlook(
   dossier: FileSystemDirectoryHandle,

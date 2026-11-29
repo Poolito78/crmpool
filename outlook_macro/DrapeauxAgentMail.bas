@@ -14,6 +14,8 @@
 '   ARCHIVER : "Ranger (traite)" dans MonCRM -> retire le drapeau, archive.
 '   SUPPRIMER: "Supprimer" dans MonCRM -> retire le drapeau, le mail part dans
 '              les Elements supprimes (Delete : recuperable, jamais definitif).
+'   DEPLACER|ISO AO\62 - Calais : "Classer dans" (suivi de marche) -> le mail
+'              va dans ce dossier ; absent SOUS "ISO AO", il est cree.
 '
 '  Le drapeau tombe aussi tout seul quand le mail est repondu, ou archive depuis
 '  Outlook. Le devis envoye par MonCRM est un brouillon .eml : Outlook ne marque
@@ -39,6 +41,8 @@ Public Sub AppliquerDrapeaux()
     Dim commandes As Object
     Dim aArchiver As New Collection
     Dim aSupprimer As New Collection
+    Dim aDeplacer As New Collection
+    Dim cible     As Object
     Dim liste     As Object
     Dim it        As Object
     Dim archive   As Object
@@ -56,7 +60,7 @@ Public Sub AppliquerDrapeaux()
     For Each it In liste
         If it.Class = 43 Then                                          ' olMail
             If it.ReceivedTime < limite Then Exit For
-            AppliquerCommande it, commandes, aArchiver, aSupprimer
+            AppliquerCommande it, commandes, aArchiver, aSupprimer, aDeplacer
             If it.FlagRequest = TEXTE_DRAPEAU Then
                 If EstRepondu(it) Then
                     RetirerNotreDrapeau it
@@ -74,6 +78,17 @@ Public Sub AppliquerDrapeaux()
     For Each v In aSupprimer
         RetirerNotreDrapeau v
         v.Delete                                                       ' -> Elements supprimes
+    Next v
+    ' v = Array(mail, chemin du dossier) ; le nouvel EntryID est note.
+    For Each v In aDeplacer
+        Set cible = Nothing
+        Set cible = DossierParChemin(v(1))
+        If Not cible Is Nothing Then
+            RetirerNotreDrapeau v(0)
+            Set deplace = Nothing
+            Set deplace = v(0).Move(cible)
+            If Not deplace Is Nothing Then NoterNouvelEmplacement deplace
+        End If
     Next v
     On Error GoTo 0
 
@@ -93,11 +108,15 @@ Public Sub AppliquerDrapeaux()
     NettoyerArchive archive
 End Sub
 
-Private Sub AppliquerCommande(ByVal it As Object, ByVal commandes As Object, ByVal aArchiver As Collection, ByVal aSupprimer As Collection)
+Private Sub AppliquerCommande(ByVal it As Object, ByVal commandes As Object, ByVal aArchiver As Collection, ByVal aSupprimer As Collection, ByVal aDeplacer As Collection)
     Dim nom As String
     nom = NomDuMail(it)
     If Not commandes.Exists(nom) Then Exit Sub
     On Error Resume Next
+    If Left(commandes(nom), 9) = "DEPLACER|" Then
+        aDeplacer.Add Array(it, Mid(commandes(nom), 10))
+        Exit Sub
+    End If
     Select Case commandes(nom)
         Case "DRAPEAU"
             ' Deja marque a la main : on le laisse tel quel.
@@ -136,6 +155,44 @@ Private Sub NettoyerArchive(ByVal archive As Object)
         RetirerNotreDrapeau v
     Next v
 End Sub
+
+' "ISO AO\62 - Calais" -> le dossier, depuis la racine de la boite. Seul le
+' DERNIER niveau peut etre cree, et seulement sous "ISO AO" : un chemin mal
+' ecrit ailleurs ne cree rien (Nothing, le mail reste dans la boite).
+Private Function DossierParChemin(ByVal chemin As String) As Object
+    Dim parties() As String
+    Dim courant   As Object
+    Dim suivant   As Object
+    Dim i         As Integer
+    On Error Resume Next
+    parties = Split(chemin, "\")
+    Set courant = Application.GetNamespace("MAPI").GetDefaultFolder(6).Parent
+    For i = 0 To UBound(parties)
+        Set suivant = Nothing
+        Set suivant = courant.Folders(parties(i))
+        ' "77 - TZEN 2 MELUN " (espace finale) : meme nom aux espaces et a la casse pres.
+        If suivant Is Nothing Then Set suivant = SousDossierVoisin(courant, parties(i))
+        If suivant Is Nothing Then
+            If i = UBound(parties) And i > 0 And parties(0) = "ISO AO" And Trim(parties(i)) <> "" Then
+                Set suivant = courant.Folders.Add(parties(i))
+            End If
+        End If
+        If suivant Is Nothing Then Exit Function
+        Set courant = suivant
+    Next i
+    Set DossierParChemin = courant
+End Function
+
+Private Function SousDossierVoisin(ByVal parent As Object, ByVal nom As String) As Object
+    Dim f As Object
+    On Error Resume Next
+    For Each f In parent.Folders
+        If LCase(Trim(f.Name)) = LCase(Trim(nom)) Then
+            Set SousDossierVoisin = f
+            Exit Function
+        End If
+    Next f
+End Function
 
 Private Function DossierArchive() As Object
     On Error Resume Next
