@@ -244,6 +244,23 @@ const NUMERO_ACHAT = /(?<![A-Z0-9])P[\s-]?\d{5}(?![0-9])/i;
 const NUMERO_VENTE = /(?<![A-Z0-9])AF[\s-]?\d{6}(?![0-9])/i;
 
 /**
+ * Le montant écrit juste sous le numéro dans le mail d'Odoo (« AF042909 /
+ * 226,48 € » : le TOTAL TTC de la commande). Secours quand Odoo ne répond
+ * pas : seul un montant en € qui SUIT le numéro, à moins de 40 caractères,
+ * est retenu — jamais le premier montant venu du mail.
+ */
+export function montantDuMail(corps: string, numero: string): number | undefined {
+  const t = String(corps || '');
+  const i = t.toUpperCase().indexOf(numero.toUpperCase());
+  if (i < 0) return undefined;
+  const apres = t.slice(i + numero.length, i + numero.length + 40);
+  const m = apres.match(/^[^\d€]*?(\d{1,3}(?:[   .]\d{3})*,\d{2})\s*€/);
+  if (!m) return undefined;
+  const v = Number(m[1].replace(/[   .]/g, '').replace(',', '.'));
+  return v > 0 ? v : undefined;
+}
+
+/**
  * « ISOSIGN SAS (MS) Commande (Ref P30217) » : la commande d'achat qu'une
  * collègue passe à un fournisseur, en copie, passait en « Commande » au
  * milieu des commandes clients (27/11). Un numéro P… sans AF… dans l'objet

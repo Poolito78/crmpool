@@ -80,7 +80,7 @@ import {
   idFichier, lancerMacroOutlook, lienOutlook, lireIndexOutlook, lireMailFichier, nomDossierMails, rangerTraite, remettreATraiter,
 } from '@/lib/dossierMails';
 import {
-  type ClientDuMail, type MailAgent, type TriMail, CATEGORIE_MAIL, cleDeFiltre, clientDuMail, contientTousLesMots, corrigerTriFournisseur, estFichierMail, invitationTri, lireTri,
+  type ClientDuMail, type MailAgent, type TriMail, CATEGORIE_MAIL, montantDuMail, cleDeFiltre, clientDuMail, contientTousLesMots, corrigerTriFournisseur, estFichierMail, invitationTri, lireTri,
   motsCherches, numerosDevisCites, optionsDeFiltre, texteCherchable, triSansModele,
 } from '@/lib/agentMail';
 import {
@@ -168,6 +168,8 @@ const PAUSE_TRI_MS = 15 * 60 * 1000;
 
 /** Au-delà, la macro ne tourne plus (un week-end sans mail en fait 63 h). */
 const EXPORT_PERIME_MS = 72 * 3600 * 1000;
+
+const euros = (v: number) => v.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 
 const RANG = { demande_devis: 0, suite_devis: 1, devis_fournisseur: 2, commande: 3, commande_achat: 3.2, autre: 4 } as const;
 /** Un mail pas encore trié se range entre les commandes et « Autre ». */
@@ -663,7 +665,13 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
           .map(n => devis.find(d => d.numero.toUpperCase() === n))
           .filter((d): d is NonNullable<typeof d> => !!d);
         /* Les dossiers Odoo nommés dans le mail (« ACHAT P29317- AF041510 »), à ouvrir d'un clic. */
-        return { m, t, cl, commande, ouverts, cites, dossiersOdoo, adresses: adressesDuMail(m, cl.client) };
+        /* Le montant : Odoo d'abord, sinon celui écrit sous le numéro dans le mail. */
+        const duMail = commande?.odoo.montantHT ? undefined
+          : dossiersOdoo.map(n => montantDuMail(m.corps, n.numero)).find(v => v !== undefined);
+        const montant = commande?.odoo.montantHT
+          ? { ht: commande.odoo.montantHT, ttc: commande.odoo.montantTTC, mail: undefined }
+          : duMail !== undefined ? { ht: undefined, ttc: undefined, mail: duMail } : undefined;
+        return { m, t, cl, commande, montant, ouverts, cites, dossiersOdoo, adresses: adressesDuMail(m, cl.client) };
       })
       .sort((a, b) =>
         (a.t ? RANG[a.t.categorie] : RANG_NON_TRIE) - (b.t ? RANG[b.t.categorie] : RANG_NON_TRIE)
@@ -1126,7 +1134,7 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
             </p>
           )}
 
-          {visibles.map(({ m, t, cl, commande, ouverts, cites, dossiersOdoo, odoo: rapproche }, i) => {
+          {visibles.map(({ m, t, cl, commande, montant, ouverts, cites, dossiersOdoo, odoo: rapproche }, i) => {
             const cat = t ? CATEGORIE_MAIL[t.categorie] : null;
             const occupe = enCours === m.id;
             const groupe = groupeDe(t);
@@ -1210,6 +1218,15 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
                   ) : (
                     <span className="text-muted-foreground">Client inconnu{t?.societe ? ` — se présente comme « ${t.societe} »` : ''}</span>
                   )}
+                  {montant?.ht ? (
+                    <span title={montant.ttc ? `${euros(montant.ttc)} TTC (Odoo)` : 'Montant lu chez Odoo'}>
+                      Montant : <strong>{euros(montant.ht)}</strong> HT
+                    </span>
+                  ) : montant?.mail ? (
+                    <span title="Montant écrit dans le mail (Odoo n'a pas répondu)">
+                      Montant : <strong>{euros(montant.mail)}</strong> <span className="text-muted-foreground">(mail)</span>
+                    </span>
+                  ) : null}
                   {[...cites, ...ouverts.filter(o => !cites.includes(o))].map(d => (
                     <button key={d.id} type="button" className="inline-flex items-center gap-1 text-primary hover:underline"
                       onClick={() => { onOpenChange(false); navigate(`/devis?editDevis=${d.id}`); }}

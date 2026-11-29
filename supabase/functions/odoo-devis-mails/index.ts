@@ -263,13 +263,13 @@ serve(async (req) => {
         const commandes = [
           ...(ventes.length
             ? await od.kw("sale.order", "search_read", [[["name", "in", ventes]]], {
-              fields: ["name", "partner_id", "state", "client_order_ref", ...(champs.chantier ? [champs.chantier] : [])],
+              fields: ["name", "partner_id", "state", "client_order_ref", "amount_untaxed", "amount_total", ...(champs.chantier ? [champs.chantier] : [])],
               limit: ventes.length,
             }) as Ligne[]
             : []),
           ...(achats.length
             ? await od.kw("purchase.order", "search_read", [[["name", "in", achats]]], {
-              fields: ["name", "partner_id", "state", "partner_ref"],
+              fields: ["name", "partner_id", "state", "partner_ref", "amount_untaxed", "amount_total"],
               limit: achats.length,
             }) as Ligne[]
             : []),
@@ -296,6 +296,8 @@ serve(async (req) => {
             ref: s.ref || "",
             etat: String(c.state),
             refClient: c.client_order_ref || c.partner_ref || undefined,
+            montantHT: Number(c.amount_untaxed) || 0,
+            montantTTC: Number(c.amount_total) || 0,
             chantier: (champs.chantier && c[champs.chantier]) || undefined,
           };
         }

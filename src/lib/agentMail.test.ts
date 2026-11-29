@@ -4,7 +4,7 @@ import {
   enteteEml, decoderMotsEncodes, dateDuNom, estFichierMail, pieceJointeUtile,
   mailTransfere, dateEnFrancais, emlSynthetique, corpsEtFil,
   triSansModele, motsCherches, texteCherchable, contientTousLesMots, optionsDeFiltre, cleDeFiltre,
-  corrigerTriFournisseur, estAdresseFournisseur, type TriMail,
+  corrigerTriFournisseur, estAdresseFournisseur, montantDuMail, type TriMail,
 } from './agentMail';
 import { decouperFil, coupeSignatures } from './chiffrage';
 
@@ -299,6 +299,21 @@ describe('devis REÇU d\'un fournisseur', () => {
   });
   it('le modèle peut la rendre lui-même', () => {
     expect(lireTri('[{"id":"a","categorie":"devis_fournisseur"}]', ['a']).get('a')?.categorie).toBe('devis_fournisseur');
+  });
+});
+
+describe('montantDuMail — le montant sous le numéro', () => {
+  it('« AF042909 / 226,48 € » : le total écrit par Odoo', () => {
+    expect(montantDuMail('AF042909\r\n226,48 €\r\n\r\nBonjour Cyril,', 'AF042909')).toBe(226.48);
+  });
+  it('les milliers espacés ou pointés', () => {
+    expect(montantDuMail('Ref P30217\n1 776,65 €', 'P30217')).toBe(1776.65);
+    expect(montantDuMail('AF041500\n12.474,86 €', 'AF041500')).toBe(12474.86);
+  });
+  it('rien si le montant est loin du numéro, ou absent', () => {
+    expect(montantDuMail(`AF042909 ${'x'.repeat(60)} 226,48 €`, 'AF042909')).toBeUndefined();
+    expect(montantDuMail('Votre commande AF042909 est partie.', 'AF042909')).toBeUndefined();
+    expect(montantDuMail('226,48 €', 'AF042909')).toBeUndefined();
   });
 });
 

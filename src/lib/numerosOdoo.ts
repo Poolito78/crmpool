@@ -72,6 +72,9 @@ export interface ClientCommandeOdoo {
   etat: string;
   refClient?: string;
   chantier?: string;
+  /** Montants de la commande chez Odoo (absents d'une fonction d'avant le 29/11). */
+  montantHT?: number;
+  montantTTC?: number;
 }
 
 export async function clientsDesCommandes(numeros: string[]): Promise<Record<string, ClientCommandeOdoo>> {
