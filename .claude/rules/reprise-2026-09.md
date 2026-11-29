@@ -1394,3 +1394,94 @@ et le coût chantier est à 390,93 € (au lieu du carton entier).
 `.claude/settings.json` : noms des connecteurs Supabase SQL autorisés mis à jour
 (ancien + nouveau nom), commit 34ca5c9. Claude peut désormais exécuter des requêtes
 SQL directes (lecture, écriture, suppression) sans demande de confirmation.
+
+## Agent mail : catégorie "Devis fournisseur" (29 nov.)
+
+`CategorieMail` a une 5e valeur : `'devis_fournisseur'`. Un fournisseur qui envoie
+son devis, offre ou proforma n'est **pas** une demande de devis.
+
+- **Tri IA** : consigne ajoutée au prompt Gemini.
+- **Correction déterministe** à l'affichage (s'applique aux tris déjà en cache sans
+  relancer Gemini) : un mail passe en `devis_fournisseur` si l'objet annonce un devis
+  « pour ISOSIGN / ISOFLOOR / ISOMARK » (sans le mot « demande »), **ou** si l'adresse
+  expéditeur correspond à une fiche fournisseur et aucun client.
+  `corrigerTriFournisseur` dans `agentMail.ts`.
+- **Bouton** « Créer devis fournisseur » à la place de « Proposer un devis » ; ouvre
+  l'analyse avec `typeImpose = 'devis_fournisseur'`.
+- **Rang** dans la liste : après les suites de devis, avant les commandes.
+- Commit 49afbc6. 5 nouveaux tests (78 au total).
+
+## Analyse : peinture neutre ISOMARK teintée (29 nov.)
+
+Nouveau module `src/lib/peintureTeintee.ts`. Déclenché seulement si le document
+contient le mot « neutre ».
+
+**Règles :**
+- Consommation : **0,75 kg/m²**, arrondi au seau de 25 kg supérieur **par teinte**.
+- Pigment : **10 % du poids de peinture** par teinte (20 % pour un jaune = deux
+  pigments par seau).
+- Un nombre de seaux écrit par le client est pris tel quel.
+- Blanc = RAL 9010, jaune = RAL 1023. Couleur sans RAL : « RAL à préciser ».
+- Article neutre : `ISOMARK.NEUTRE.25KG.12SEAUX` (`referenceImposee = true` →
+  Odoo ne peut pas le remplacer par un article voisin).
+- Article pigment : `PIGMENT2,5KG.L{RAL}` (`referenceImposee = true`).
+- Fautes de frappe : couleur reconnue au début du mot (« BLANCHECHE » = blanc).
+- Une ligne en seaux sans le mot « peinture » est quand même convertie si le
+  document parle de peinture neutre et que la ligne nomme une teinte (`estLignePeinture`).
+- Code RAL à 4 chiffres juste après une couleur (« blanc 9010 ») lu comme RAL
+  s'il est valide. Pas devant m² ou kg.
+
+Exemple D2Z (220 m² RAL 3016 + 2 seaux blanc 9010) → 9 × NEUTRE, 7 × PIGMENT2,5KG.L3016,
+2 × PIGMENT2,5KG.L9010.
+
+Commits 158cee8 (module + tests), 125567d (blanc seaux sans « peinture »). 14 tests.
+
+⚠️ **À vérifier au premier essai réel :** `PIGMENT2,5KG.L{RAL}` peut être absent
+d'Odoo → négoce sans prix. Neutre au prix contrat Odoo (72,80 €). Port attendu :
+9 × 25 + 9 × 2,5 = 247,5 kg → tranche 101-700 kg = 178 € — non vérifié en live.
+
+## Pigment 2,5 kg pris dans MonCRM + suppression de lignes (29 nov.)
+
+**Pigment pris dans MonCRM** (commit 7931b2b) :
+- Si Odoo ne connaît pas `PIGMENT2,5KG.L{RAL}`, la fiche **PIGMENT2,5KG** de MonCRM
+  est utilisée avec la teinte RAL choisie. Prix MonCRM (remise client).
+- `referenceImposee = true` : Odoo ne remappe plus par ressemblance (évite le retour
+  de PIGMENT25KG à 0,70 €).
+- À l'export Odoo : gamme ISOFLOOR → ligne en **NEG.SH**, teinte dans le libellé.
+
+**Suppression / ajout de lignes à l'analyse** :
+- Chaque ligne a une **corbeille**. La ligne retirée est grisée/barrée ; « Rétablir » la remet.
+- Une ligne retirée ne compte plus dans le total, le port ni les brides, et ne part pas au devis.
+- **Mémorisation** : une ligne retirée est retenue pour la même demande ; la fois
+  suivante elle est déjà retirée avec la mention « déjà retirée sur une demande identique ».
+- « Rétablir » efface ce souvenir.
+- Lignes ajoutées à la main : non retenues automatiquement (décision du 29/11).
+
+## Port Odoo : poids lu dans la désignation (29 nov.)
+
+⚠️ **DEV-2026-213 (AF043043)** : neutre ISOMARK à 0 kg sur sa fiche → port parti en
+tranche 1-25 kg (22,5 kg) au lieu de 101-700 kg (247,5 kg). Corrigé à la main dans Odoo.
+
+**Correctif** (commit 2daabb0) : quand `produits.poids` est absent ou nul,
+`poidsUnitaireDe` lit le premier « X kg » dans la désignation de l'article
+(« ISOMARK NEUTRE 25 KG » → 25 kg). Appliqué partout : port automatique du devis,
+aperçu, choix du port SH envoyé à Odoo.
+
+⚠️ **Odoo ne connaît pas le poids** du neutre ni des pigments sur ses propres lignes.
+Si quelqu'un clique « Mettre à jour les frais d'expédition » dans Odoo, le port sera
+recalculé à 0 kg. Renseigner les poids directement dans Odoo pour l'éviter.
+
+## Assistant vocal : diagnostic et appli installée (29 nov.)
+
+Commits 9dda007, e4d43d2, d149785, 7a674e9, 236e4dd.
+
+**Cause trouvée** : dans l'appli MonCRM installée (PWA, Chrome 158, Windows),
+`webkitSpeechRecognition` reçoit le son mais ne renvoie jamais de résultat
+(erreur « aborted »). Dans un **onglet Chrome normal**, la dictée fonctionne.
+
+**Message dans l'appli** : si Chrome détecte le mode standalone, le panneau affiche
+« dans l'appli installée, Chrome ne renvoie pas la dictée. Ouvrez MonCRM dans un
+onglet Chrome (crmpool.vercel.app) pour dicter. »
+
+Traces console `[assistant vocal]` : micro ouvert / son reçu / fin du son /
+mots reconnus / erreurs / dictée envoyée. Utiles pour diagnostiquer un prochain incident.
