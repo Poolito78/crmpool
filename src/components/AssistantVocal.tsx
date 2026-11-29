@@ -698,6 +698,7 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
         dire(`✓ Fin de la dictée dans ${cap.libelle}`, 'ok');
         return;
       }
+      console.info('[assistant vocal] dictée →', cap.libelle, t);
       cap.onTexte(t);
       dire(`✎ ${t}`, 'dicte');
       return;
@@ -741,6 +742,10 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
        bien qu'un micro coupé ou mal choisi laissait « J'écoute » à l'écran pour
        toujours. Au deuxième, le panneau le dit. */
     let silences = 0;
+    let sansMot: ReturnType<typeof setTimeout> | undefined;
+    /** Chaque événement du moteur dans la console (F12, « [assistant vocal] ») :
+        c'est ce qui dit si le son arrive, si des mots reviennent, ou quelle erreur. */
+    const trace = (...x: unknown[]) => console.info('[assistant vocal]', ...x);
 
     const demarrer = () => {
       if (!vivant || parleRef.current || recog) return;
@@ -748,10 +753,23 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
       r.lang = 'fr-FR';
       r.continuous = true;
       r.interimResults = true;
-      r.onaudiostart = () => setMicro(m => (m === 'demarrage' ? 'ouvert' : m));
-      r.onsoundstart = () => { setMicro('son'); setAlerte(null); };
-      r.onsoundend = () => setMicro('ouvert');
+      r.onaudiostart = () => { trace('micro ouvert'); setMicro(m => (m === 'demarrage' ? 'ouvert' : m)); };
+      r.onsoundstart = () => {
+        trace('son reçu');
+        setMicro('son');
+        setAlerte(null);
+        /* Du son, mais aucun mot au bout de 8 s : le micro marche, c'est le
+           service de reconnaissance (en ligne chez Chrome) qui ne répond pas.
+           Sans ce message, « J'entends… » restait affiché sans rien écrire. */
+        clearTimeout(sansMot);
+        sansMot = setTimeout(() => setAlerte(
+          "J'entends du son, mais aucun mot n'est reconnu : le service de reconnaissance vocale ne répond pas. "
+          + 'Utilisez Google Chrome ou Edge (pas Brave, Opera ni Chromium), et vérifiez que le réseau ne bloque pas la reconnaissance vocale.'), 8000);
+      };
+      r.onsoundend = () => { trace('fin du son'); setMicro('ouvert'); };
       r.onresult = (e: SpeechRecognitionEvent) => {
+        trace('résultat', Array.from(e.results).slice(e.resultIndex).map(x => `${x.isFinal ? '✓' : '…'} ${x[0].transcript}`));
+        clearTimeout(sansMot);
         silences = 0;
         setAlerte(null);
         let encours = '';
@@ -763,6 +781,7 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
         setInterim(encours);
       };
       r.onerror = (e: SpeechRecognitionErrorEvent) => {
+        trace('erreur', e.error, e.message || '');
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') {
           toast.error(e.error === 'audio-capture' ? 'Aucun micro détecté' : 'Accès au micro refusé — autorisez-le dans le navigateur');
           vivant = false;
@@ -785,8 +804,10 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
            l'assistant parlait finit APRÈS le démarrage du suivant ; effacer
            alors `recog` en lançait un troisième, qui coupait le deuxième, et
            ainsi de suite — le micro ne restait jamais ouvert. */
+        trace('fin d’écoute', recog === r ? '— relance' : '(ancien moteur)');
         if (recog !== r) return;
         recog = null;
+        setMicro(m => (m === 'son' ? 'ouvert' : m));
         if (vivant && !parleRef.current) relance = setTimeout(demarrer, 300);
       };
       try {
@@ -808,6 +829,7 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
     return () => {
       vivant = false;
       clearTimeout(relance);
+      clearTimeout(sansMot);
       recog?.abort();
       controle.current = null;
       window.speechSynthesis?.cancel();
