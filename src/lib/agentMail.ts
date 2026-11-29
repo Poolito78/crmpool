@@ -244,6 +244,19 @@ const NUMERO_ACHAT = /(?<![A-Z0-9])P[\s-]?\d{5}(?![0-9])/i;
 const NUMERO_VENTE = /(?<![A-Z0-9])AF[\s-]?\d{6}(?![0-9])/i;
 /* « ACHAT P29317 », « achat n° P29317 » : le mot achat juste devant le P…. */
 const ACHAT_NOMME = /\bachats?\b[^\n]{0,15}(?<![A-Z0-9])P[\s-]?\d{5}(?![0-9])/i;
+/* L'objet de l'accusé de commande d'Odoo : « ISOSIGN SAS (MS) Commande (Ref AF041081) ». */
+const ACCUSE_ODOO = /\bcommande\s*\(\s*ref\.?\s*AF[\s-]?\d{6}(?![0-9])/i;
+
+/**
+ * « ISOSIGN SAS (MS) Commande (Ref AF041081) CDF 02111492 (Chantier …) »
+ * (12/11) sortait en « Autre » : c'est l'accusé de réception qu'Odoo envoie
+ * au client pour SA commande. L'objet suffit, sans le modèle — hors demande
+ * de devis et hors commande d'achat (déjà tranchée avant).
+ */
+function estAccuseCommandeClient(t: Pick<TriMail, 'categorie'>, m: { sujet: string }): boolean {
+  if (t.categorie === 'commande' || t.categorie === 'commande_achat' || t.categorie === 'demande_devis') return false;
+  return ACCUSE_ODOO.test(String(m.sujet || ''));
+}
 
 /**
  * Le montant écrit juste sous le numéro dans le mail d'Odoo (« AF042909 /
@@ -303,6 +316,7 @@ export function corrigerTriFournisseur(
 ): TriMail | undefined {
   if (t && estCommandeAchat(t, m)) return { ...t, categorie: 'commande_achat' };
   if (t && confirmationFournisseur(t, m, fournisseurs, clients)) return { ...t, categorie: 'commande_achat' };
+  if (t && estAccuseCommandeClient(t, m)) return { ...t, categorie: 'commande' };
   if (!t || (t.categorie !== 'demande_devis' && t.categorie !== 'autre')) return t;
   const parObjet = DEVIS_POUR_NOUS.test(m.sujet) && !/\bdemande\b/i.test(m.sujet);
   if (parObjet || estAdresseFournisseur(m.deEmail, fournisseurs, clients)) {

@@ -325,6 +325,14 @@ describe('corrigerTriFournisseur — la commande d’achat P…', () => {
     expect(corrigerTriFournisseur(tri('commande'), m, [], [])?.categorie).toBe('commande_achat');
     expect(corrigerTriFournisseur(tri('autre'), m, [], [])?.categorie).toBe('commande_achat');
   });
+  it('l’accusé d’Odoo « Commande (Ref AF041081) » classé « autre » passe en commande client', () => {
+    const m = { sujet: 'ISOSIGN SAS (MS) Commande (Ref AF041081) CDF 02111492 (Chantier 24 Butée de parking 900 mm N&J)', deEmail: interne, corps: '' };
+    expect(corrigerTriFournisseur(tri('autre'), m, [], [])?.categorie).toBe('commande');
+    expect(corrigerTriFournisseur(tri('suite_devis'), m, [], [])?.categorie).toBe('commande');
+    expect(corrigerTriFournisseur(tri('demande_devis'), m, [], [])?.categorie).toBe('demande_devis');
+    /* Le mot ACHAT devant un P… reste prioritaire. */
+    expect(corrigerTriFournisseur(tri('autre'), { ...m, sujet: 'ACHAT P29317 Commande (Ref AF041081)' }, [], [])?.categorie).toBe('commande_achat');
+  });
   it('l’accusé de réception AF… reste une commande client', () => {
     const m = { sujet: 'ISOSIGN SAS (MS) Commande (Ref AF042909) (Chantier BCF28837 - Partie 2)', deEmail: interne, corps: '' };
     expect(corrigerTriFournisseur(tri('commande'), m, [], [])?.categorie).toBe('commande');
