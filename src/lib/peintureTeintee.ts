@@ -66,7 +66,12 @@ export interface TeintePeinture {
 
 /** Le RAL écrit, sinon celui que la couleur établit, sinon la couleur seule. */
 export function teinteDePeinture(texte: string): TeintePeinture | undefined {
-  const ral = String(texte).match(/\bRAL\s*[:.]?\s*(\d{4})\b/i)?.[1];
+  /* « RAL 3016 », ou un code à quatre chiffres juste après la couleur (« blanc
+     9010 ») — jamais un nombre seul : « 1000 m² » n'est pas le RAL 1000. Le
+     code n'est retenu que si la table des RAL le connaît. */
+  const apresCouleur = String(texte).match(/\b(?:blanc|jaune|rouge|bleu|vert|noir|gris|orange|marron|beige|violet|rose)\w*\s+(\d{4})\b(?!\s*(?:m²|m2|ml|kg|l\b|litres?|seaux?))/i)?.[1];
+  const ral = String(texte).match(/\bRAL\s*[:.]?\s*(\d{4})\b/i)?.[1]
+    ?? (apresCouleur && libelleTeinte(`RAL ${apresCouleur}`) ? apresCouleur : undefined);
   const couleur = String(texte).match(/\b(blanc\w*|jaune\w*|rouges?|bleue?s?|verte?s?|noire?s?|grise?s?|orange|marron|beige|violette?s?|rose)\b/i)?.[1]?.toLowerCase();
   if (ral) return { ral, couleur };
   for (const [re, r] of RAL_DE_COULEUR) if (re.test(texte)) return { ral: r, couleur };
@@ -122,8 +127,24 @@ export function quantiteDePeinture(l: Pick<LigneAnalysee, 'description' | 'refer
   return undefined;
 }
 
-/** La ligne demande-t-elle de la peinture (et pas un pigment, un diluant…) ? */
+/** Le document parle-t-il de peinture ? (condition d'entrée, avec « neutre ») */
 const EST_PEINTURE = /\bpeintures?\b/i;
+
+/**
+ * La ligne demande-t-elle de la peinture (et pas un pigment, un diluant…) ?
+ * Le mot « peinture » ne suffit pas à la reconnaître : « 2 seau de blanc 9010
+ * en peinture neutre isomark » (D2Z, 29/11) devient sous la lecture une ligne
+ * « Blanc 9010 — 2 seaux », sans le mot. Dans un document qui parle de
+ * peinture neutre, une ligne en SEAUX qui nomme une teinte, ou qui dit
+ * « neutre », en est aussi.
+ */
+function estLignePeinture(l: Pick<LigneAnalysee, 'description' | 'reference' | 'unite'>): boolean {
+  const texte = `${l.reference || ''} ${l.description || ''}`;
+  if (/\b(pigments?|diluants?|billes?|solvants?|durcisseurs?|catalys\w*)\b/i.test(texte)) return false;
+  if (EST_PEINTURE.test(texte) || /\bneutres?\b/i.test(texte)) return true;
+  const enSeaux = /\bseaux?\b/i.test(texte) || /seau/i.test(String(l.unite || ''));
+  return enSeaux && !!teinteDePeinture(texte);
+}
 
 export interface PeintureTeintee {
   lignes: LigneAnalysee[];
@@ -151,7 +172,7 @@ export function convertirPeintureTeintee(lignes: LigneAnalysee[], texteSource = 
 
   lignes.forEach((l, i) => {
     const texte = `${l.reference || ''} ${l.description || ''}`;
-    if (!EST_PEINTURE.test(texte) || /\bpigments?\b/i.test(texte)) { gardees.push({ i, l }); return; }
+    if (!estLignePeinture(l)) { gardees.push({ i, l }); return; }
     const q = quantiteDePeinture(l);
     if (!q) {
       aPreciser.push(`« ${l.description || l.reference} » : ni surface ni nombre de seaux lisible — ligne laissée telle quelle.`);

@@ -32,6 +32,32 @@ describe('peinture neutre ISOMARK teintée — D2Z Hombleux (29/11)', () => {
     expect(r.lignes.map(l => l.quantite)).toEqual([9, 7, 2]);
   });
 
+  it('« 2 seau de blanc 9010 » sans le mot peinture = 2 seaux de neutre (D2Z, 2e mail)', () => {
+    const mail2 = 'il faut 220 m² en peinture ral 3016 et 2 seau de blanc 9010 en peinture neutre isomark';
+    for (const blanc of [ligne('Blanc 9010', 2, 'seau'), ligne('2 seau de blanc 9010'), ligne('Blanc RAL 9010', 2, 'seaux')]) {
+      const r = convertirPeintureTeintee([ligne('Peinture RAL 3016', 220, 'm²'), blanc], mail2)!;
+      expect(r.lignes.map(l => [l.reference, l.quantite])).toEqual([
+        [REF_NEUTRE, 9],
+        ['PIGMENT2,5KG.L3016', 7],
+        ['PIGMENT2,5KG.L9010', 2],
+      ]);
+    }
+  });
+
+  it('un code après la couleur est un RAL ; un nombre seul, jamais', () => {
+    expect(teinteDePeinture('2 seaux de rouge 3020')?.ral).toBe('3020');
+    expect(teinteDePeinture('peinture rouge 1000 m²')).toEqual({ couleur: 'rouge' }); /* une surface, pas le RAL 1000 */
+    expect(teinteDePeinture('1000 m² de peinture rouge')).toEqual({ couleur: 'rouge' });
+  });
+
+  it('une ligne de pigments ou de billes n\'est pas une peinture', () => {
+    const r = convertirPeintureTeintee([
+      ligne('Peinture neutre RAL 3016', 2, 'seaux'),
+      ligne('Billes de verre blanches', 2, 'seaux'),
+    ])!;
+    expect(r.lignes.map(l => l.reference || l.description)).toEqual([REF_NEUTRE, 'PIGMENT2,5KG.L3016', 'Billes de verre blanches']);
+  });
+
   it('ne touche à rien sans le mot « neutre » : une peinture blanche peut être prête à l\'emploi', () => {
     expect(convertirPeintureTeintee([ligne('Peinture blanche', 2, 'seau')], '2 seaux de peinture blanche')).toBeNull();
   });
