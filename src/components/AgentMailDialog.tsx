@@ -96,10 +96,15 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Ouvre l'analyse de document sur le mail (et ses classeurs Excel) ; `type` l'impose (devis fournisseur). */
-  onProposerDevis: (fichiers: File[], type?: 'devis_fournisseur') => void;
+  onProposerDevis: (fichiers: File[], type?: 'devis_fournisseur', mailId?: string) => void;
+  /** Le devis fournisseur de ce mail vient d'être enregistré par l'analyse : le mail est « traité par le CRM ». */
+  integration?: { mailId: string; numero?: string; fournisseur?: string; resume: string } | null;
+  onIntegrationVue?: () => void;
 }
 
 const CLE_TRAITES = 'agent_mail_traites';
+/** Mails intégrés au CRM par l'analyse : « date ISO|ce qui a été fait ». */
+const CLE_INTEGRES = 'agent_mail_integres';
 const CLE_ECARTES = 'agent_mail_ecartes';
 /** Les mails dont le drapeau Outlook a déjà été demandé. */
 const CLE_DRAPEAUX = 'agent_mail_drapeaux';
@@ -121,6 +126,16 @@ function noterId(cle: string, id: string): Record<string, string> {
   try { localStorage.setItem(cle, JSON.stringify(garde)); } catch { /* stockage indisponible */ }
   return garde;
 }
+/** Comme `noterId`, avec le texte à afficher après la date (le tri reste par date). */
+function noterIntegration(id: string, texte: string): Record<string, string> {
+  const ids = lireIds(CLE_INTEGRES);
+  ids[id] = `${new Date().toISOString()}|${texte}`;
+  const garde = Object.fromEntries(Object.entries(ids).sort((a, b) => b[1].localeCompare(a[1])).slice(0, 300));
+  try { localStorage.setItem(CLE_INTEGRES, JSON.stringify(garde)); } catch { /* stockage indisponible */ }
+  return garde;
+}
+const texteIntegration = (v?: string) => (v ? v.slice(v.indexOf('|') + 1) : '');
+
 function retirerId(cle: string, id: string): Record<string, string> {
   const ids = lireIds(cle);
   delete ids[id];
@@ -217,7 +232,7 @@ function dateCourte(iso: string): string {
     : `${d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })} ${heure}`;
 }
 
-export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }: Props) {
+export default function AgentMailDialog({ open, onOpenChange, onProposerDevis, integration, onIntegrationVue }: Props) {
   const { clients, fournisseurs = [], devis } = useCRM();
   const navigate = useNavigate();
 
@@ -255,6 +270,21 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
   const [nouveauAO, setNouveauAO] = useState<Record<string, string>>({});
   const [pasCeDevis, setPasCeDevis] = useState(() => lireIds(CLE_PAS_CE_DEVIS));
   const [traites, setTraites] = useState(() => lireIds(CLE_TRAITES));
+  const [integres, setIntegres] = useState(() => lireIds(CLE_INTEGRES));
+
+  /* Retour de l'analyse : le devis fournisseur du mail est enregistré. Le mail
+     reste à l'écran, marqué, pour être rangé d'un clic. */
+  useEffect(() => {
+    if (!open || !integration) return;
+    const quoi = [
+      `Devis fournisseur${integration.numero ? ` ${integration.numero}` : ''}${integration.fournisseur ? ` (${integration.fournisseur})` : ''} enregistré`,
+      integration.resume,
+    ].filter(Boolean).join(' — ');
+    setIntegres(noterIntegration(integration.mailId, quoi));
+    toast.success(`Mail traité par le CRM : ${quoi}.`);
+    onIntegrationVue?.();
+    window.setTimeout(() => document.getElementById(`mail-agent-${integration.mailId}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 400);
+  }, [open, integration, onIntegrationVue]);
   const [ecartes, setEcartes] = useState(() => lireIds(CLE_ECARTES));
   const [enCours, setEnCours] = useState<string | null>(null);
   const [survol, setSurvol] = useState(false);
@@ -502,7 +532,7 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
       /* Le mail reste à l'écran : à ce stade, aucun devis n'existe encore. */
       setTraites(noterId(CLE_TRAITES, m.id));
       onOpenChange(false);
-      onProposerDevis(fichiers, type);
+      onProposerDevis(fichiers, type, m.id);
     } catch (e) { echec(e); } finally { setEnCours(null); }
   };
 
@@ -1192,7 +1222,7 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
               );
             }
             return (
-              <div key={m.id} className={cn('rounded-lg border p-3 space-y-2', t?.categorie === 'demande_devis' ? 'border-primary/40 bg-primary/[0.03]' : 'border-border')}>
+              <div key={m.id} id={`mail-agent-${m.id}`} className={cn('rounded-lg border p-3 space-y-2', integres[m.id] ? 'border-success/50 bg-success/[0.04]' : t?.categorie === 'demande_devis' ? 'border-primary/40 bg-primary/[0.03]' : 'border-border')}>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {premier && !enRecherche && (
@@ -1203,7 +1233,9 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
                       </button>
                     )}
                     {pastille}
-                    {traites[m.id] && <span className="rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-semibold text-success">{t?.categorie === 'devis_fournisseur' ? 'Analyse ouverte' : 'Devis proposé'}</span>}
+                    {integres[m.id]
+                      ? <span className="rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-semibold text-success" title={texteIntegration(integres[m.id])}>Traité par le CRM</span>
+                      : traites[m.id] && <span className="rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-semibold text-success">{t?.categorie === 'devis_fournisseur' ? 'Analyse ouverte' : 'Devis proposé'}</span>}
                     <span className="min-w-0 max-w-full truncate font-medium text-sm">{m.sujet}</span>
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
@@ -1217,6 +1249,12 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
                   </div>
                 </div>
 
+                {integres[m.id] && (
+                  <p className="flex items-start gap-1.5 rounded-md bg-success/10 px-2 py-1.5 text-xs text-success">
+                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>{texteIntegration(integres[m.id])}. Vous pouvez ranger ce mail.</span>
+                  </p>
+                )}
                 {t?.resume && <p className="text-sm">{t.resume}</p>}
                 {t && t.demandes.length > 0 && (
                   <ul className="list-disc pl-5 text-xs text-muted-foreground space-y-0.5">
@@ -1336,11 +1374,14 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   {t?.categorie === 'commande_achat' ? null : t?.categorie === 'devis_fournisseur' ? (
                     /* Le devis REÇU d'un fournisseur : l'analyse s'ouvre en « Devis fournisseur »
-                       imposé, jamais en demande client à chiffrer. */
-                    <Button size="sm" className="h-7 text-xs" disabled={occupe}
+                       imposé, jamais en demande client à chiffrer. Elle compare les prix
+                       aux fiches, propose leur mise à jour et lit le port ; à
+                       l'enregistrement, l'Agent mail revient et marque le mail. */
+                    <Button size="sm" className="h-7 text-xs" disabled={occupe} variant={integres[m.id] ? 'outline' : 'default'}
+                      title="Analyser ce devis fournisseur : prix à mettre à jour, articles à créer, frais de port — puis retour ici, mail marqué « traité par le CRM »"
                       onClick={() => proposerDevis(m, 'devis_fournisseur')}>
                       {occupe ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <FileText className="w-3.5 h-3.5 mr-1" />}
-                      Créer devis fournisseur
+                      {integres[m.id] ? 'Réintégrer au CRM' : 'Intégrer au CRM'}
                     </Button>
                   ) : (
                     <Button size="sm" className="h-7 text-xs" disabled={occupe}

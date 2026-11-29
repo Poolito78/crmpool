@@ -280,6 +280,8 @@ interface Props {
   initialText?: string;
   /** Type de document imposé pour ce texte (le Chiffrage ISOSIGN envoie une demande de devis). */
   initialType?: TypeDocument;
+  /** Devis fournisseur enregistré : l'Agent mail, s'il a ouvert l'analyse, reprend la main. */
+  onDevisFournisseurEnregistre?: (info: { numero?: string; fournisseur?: string; resume: string }) => void;
 }
 
 const today = () => new Date().toISOString().split('T')[0];
@@ -290,7 +292,7 @@ const TYPES_SANS_CLASSEMENT_FOURNISSEUR: ReadonlySet<TypeDocument | undefined> =
   'demande_devis', 'devis_client', 'commande_client', 'facture_client', 'offre_prix', 'devis_concurrent',
 ]);
 
-export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles, initialText, initialType }: Props) {
+export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles, initialText, initialType, onDevisFournisseurEnregistre }: Props) {
   const {
     commandesFournisseur, commandesClient, fournisseurs, produits, produitsCharges, clients, devis,
     numerosLiberes, produitFournisseurs,
@@ -2667,6 +2669,11 @@ const [contratOdoo, setContratOdoo] = useState<
       nouveauxArticles.length ? `${nouveauxArticles.length} article${nouveauxArticles.length > 1 ? 's' : ''} créé${nouveauxArticles.length > 1 ? 's' : ''}` : null,
     ].filter(Boolean).join(', ');
     toast.success(quoi ? `Devis fournisseur enregistré — ${quoi}` : 'Devis fournisseur enregistré');
+    onDevisFournisseurEnregistre?.({
+      numero: result.numeroDocument || undefined,
+      fournisseur: fournisseur?.societe || fournisseur?.nom || result.nomPartenaire || undefined,
+      resume: quoi || 'aucun prix modifié',
+    });
     onOpenChange(false);
   }
 

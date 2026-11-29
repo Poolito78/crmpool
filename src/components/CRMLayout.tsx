@@ -247,6 +247,10 @@ export default function CRMLayout({ pages }: { pages: React.ReactNode }) {
   const analyseDejaOuvert = useRef(false);
   if (analyseOpen) analyseDejaOuvert.current = true;
   const [agentMailOpen, setAgentMailOpen] = useState(false);
+  /* Le mail de l'Agent mail confié à l'analyse : au devis fournisseur
+     enregistré, l'Agent mail se rouvre et le marque « traité par le CRM ». */
+  const mailEnAnalyse = useRef<string | null>(null);
+  const [mailIntegre, setMailIntegre] = useState<{ mailId: string; numero?: string; fournisseur?: string; resume: string } | null>(null);
 
   /* Assistant vocal : allumé par le bouton du menu ou Alt+M, il écoute
      jusqu'à « stop ». Monté seulement allumé — le micro ne reste pas ouvert. */
@@ -918,7 +922,14 @@ export default function CRMLayout({ pages }: { pages: React.ReactNode }) {
               setAnalyseOpen(v);
               /* Ce qui a été déposé n'a de sens que pour l'analyse en cours :
                  le garder rouvrirait la fenêtre sur le document précédent. */
-              if (!v) { setFichiersDeposes([]); setTexteDepose(''); setTypeDepose(undefined); }
+              if (!v) { setFichiersDeposes([]); setTexteDepose(''); setTypeDepose(undefined); mailEnAnalyse.current = null; }
+            }}
+            onDevisFournisseurEnregistre={info => {
+              const mailId = mailEnAnalyse.current;
+              if (!mailId) return;
+              mailEnAnalyse.current = null;
+              setMailIntegre({ mailId, ...info });
+              setAgentMailOpen(true);
             }}
             initialFiles={fichiersDeposes.length ? fichiersDeposes : undefined}
             initialText={texteDepose || undefined}
@@ -940,7 +951,10 @@ export default function CRMLayout({ pages }: { pages: React.ReactNode }) {
           <AgentMailDialog
             open={agentMailOpen}
             onOpenChange={setAgentMailOpen}
-            onProposerDevis={(fichiers, type) => {
+            integration={mailIntegre}
+            onIntegrationVue={() => setMailIntegre(null)}
+            onProposerDevis={(fichiers, type, mailId) => {
+              mailEnAnalyse.current = type === 'devis_fournisseur' ? mailId ?? null : null;
               setTexteDepose('');
               setTypeDepose(type);
               setFichiersDeposes(fichiers);
