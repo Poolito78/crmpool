@@ -245,6 +245,52 @@ serve(async (req) => {
       return json({ liens });
     }
 
+    /* MODE « clients » : le client d'un devis / d'une commande AF… cité dans
+       un mail INTERNE (accusé de réception envoyé par une assistante : le mail
+       vient d'ISOSIGN, le client n'est que dans la commande). Lecture seule,
+       par nom exact, `sale.order` seulement. Rend la SOCIÉTÉ (partenaire
+       commercial), jamais le contact. */
+    if (entree?.mode === "clients") {
+      const numeros = [...new Set((Array.isArray(entree?.numeros) ? entree.numeros : [])
+        .filter((n: unknown) => typeof n === "string" && /^AF\d{6}$/.test(n)))]
+        .slice(0, 50) as string[];
+      const od = new Odoo();
+      const clients: Record<string, unknown> = {};
+      if (numeros.length) {
+        const champs = await champsDevis(od);
+        const commandes = await od.kw("sale.order", "search_read", [[["name", "in", numeros]]], {
+          fields: ["name", "partner_id", "state", "client_order_ref", ...(champs.chantier ? [champs.chantier] : [])],
+          limit: numeros.length,
+        }) as Ligne[];
+        const contacts = [...new Set(commandes.map((c) => idDe(c.partner_id)).filter((v): v is number => !!v))];
+        const lusContacts = contacts.length
+          ? await od.kw("res.partner", "read", [contacts], { fields: ["commercial_partner_id"] }) as Ligne[]
+          : [];
+        const societeDe = new Map(lusContacts.map((f) => [f.id as number, idDe(f.commercial_partner_id) ?? (f.id as number)]));
+        const societes = [...new Set([...societeDe.values()])];
+        const lusSocietes = societes.length
+          ? await od.kw("res.partner", "read", [societes], { fields: ["name", "email", "vat", "ref"] }) as Ligne[]
+          : [];
+        const fiche = new Map(lusSocietes.map((f) => [f.id as number, f]));
+        for (const c of commandes) {
+          const contact = idDe(c.partner_id);
+          const s = contact ? fiche.get(societeDe.get(contact) ?? contact) : undefined;
+          if (!s) continue;
+          clients[String(c.name)] = {
+            id: s.id,
+            nom: String(s.name || ""),
+            email: s.email || "",
+            tva: s.vat || "",
+            ref: s.ref || "",
+            etat: String(c.state),
+            refClient: c.client_order_ref || undefined,
+            chantier: (champs.chantier && c[champs.chantier]) || undefined,
+          };
+        }
+      }
+      return json({ clients });
+    }
+
     const depuis = String(entree?.depuis || "");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(depuis)) return json({ erreur: "date « depuis » attendue (AAAA-MM-JJ)" }, 400);
     const propres = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).map(min).filter(Boolean))].slice(0, MAX_ADRESSES);

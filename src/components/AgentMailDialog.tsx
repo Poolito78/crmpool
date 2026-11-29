@@ -68,7 +68,8 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { useCRM } from '@/lib/StoreContext';
-import { numerosOdooCites, ouvrirDansOdoo, LIBELLE_MODELE } from '@/lib/numerosOdoo';
+import { numerosOdooCites, ouvrirDansOdoo, clientsDesCommandes, LIBELLE_MODELE, type ClientCommandeOdoo } from '@/lib/numerosOdoo';
+import { rapprocherClient } from '@/lib/ventesOdoo';
 import { appelerGemini, texteGemini } from '@/lib/modelesIA';
 import {
   ConnexionRequise, compteMicrosoft, configMicrosoft, connecterMicrosoft,
@@ -79,7 +80,7 @@ import {
   idFichier, lancerMacroOutlook, lienOutlook, lireIndexOutlook, lireMailFichier, nomDossierMails, rangerTraite, remettreATraiter,
 } from '@/lib/dossierMails';
 import {
-  type MailAgent, type TriMail, CATEGORIE_MAIL, cleDeFiltre, clientDuMail, contientTousLesMots, corrigerTriFournisseur, estFichierMail, invitationTri, lireTri,
+  type ClientDuMail, type MailAgent, type TriMail, CATEGORIE_MAIL, cleDeFiltre, clientDuMail, contientTousLesMots, corrigerTriFournisseur, estFichierMail, invitationTri, lireTri,
   motsCherches, numerosDevisCites, optionsDeFiltre, texteCherchable, triSansModele,
 } from '@/lib/agentMail';
 import {
@@ -133,9 +134,11 @@ const memoire: {
   /** Les mails de `Traites`, lus à la demande : ils n'entrent jamais dans `mails`. */
   ranges: MailAgent[];
   odoo?: ReponseDevisOdoo; odooCle?: string; odooHeure?: number; rechercheHeure?: number;
+  /** Le client Odoo des commandes AF… citées ; `null` = demandé, sans réponse. */
+  clientsCommandes: Record<string, ClientCommandeOdoo | null>;
   /** L'accès au dossier n'est demandé d'office qu'une fois par chargement de la page. */
   accesDemande?: boolean;
-} ={ mails: [], tri: new Map(), ranges: [] };
+} ={ mails: [], tri: new Map(), ranges: [], clientsCommandes: {} };
 
 /* La recherche lancée dans Outlook : au clic, et seule à l'ouverture. */
 const ATTENTE_MACRO_MS = 60 * 1000;
@@ -239,6 +242,7 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
   const [groupesReplies, setGroupesReplies] = useState(lireGroupesReplies);
   const [odoo, setOdoo] = useState<ReponseDevisOdoo | undefined>(memoire.odoo);
   const [erreurOdoo, setErreurOdoo] = useState('');
+  const [clientsCommandes, setClientsCommandes] = useState(memoire.clientsCommandes);
   const [pasCeDevis, setPasCeDevis] = useState(() => lireIds(CLE_PAS_CE_DEVIS));
   const [traites, setTraites] = useState(() => lireIds(CLE_TRAITES));
   const [ecartes, setEcartes] = useState(() => lireIds(CLE_ECARTES));
@@ -617,7 +621,18 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
       .map(m => {
         const t = corrigerTriFournisseur(tri.get(m.id), m, fournisseurs, clients);
         const interne = EXPEDITEUR_INTERNE.test(m.deEmail);
-        const cl = interne ? { comment: 'inconnu' as const, candidats: [] } : clientDuMail(m.deEmail, `${m.deNom}\n${m.corps}`, clients);
+        const dossiersOdoo = numerosOdooCites(`${m.sujet}\n${m.corps}`);
+        let cl: ClientDuMail<(typeof clients)[number]> = interne ? { comment: 'inconnu', candidats: [] } : clientDuMail(m.deEmail, `${m.deNom}\n${m.corps}`, clients);
+        /* Accusé de réception envoyé par une assistante : le client est celui
+           de la commande AF… citée, lu chez Odoo (`clientsDesCommandes`). */
+        const commande = cl.client ? undefined : dossiersOdoo
+          .map(n => ({ numero: n.numero, odoo: clientsCommandes[n.numero] }))
+          .find((x): x is { numero: string; odoo: ClientCommandeOdoo } => !!x.odoo);
+        if (commande) {
+          const o = commande.odoo;
+          const fiche = rapprocherClient({ id: o.id, nom: o.nom, email: o.email, tva: o.tva, estSociete: true, telephone: '', mobile: '', adresse: '', codePostal: '', ville: '' }, clients, new Map());
+          if (fiche) cl = { client: fiche, comment: 'commande', candidats: [fiche] };
+        }
         const ouverts = cl.client
           ? devis.filter(d => d.clientId === cl.client!.id && (d.statut === 'brouillon' || d.statut === 'envoyé'))
               .sort((a, b) => b.dateCreation.localeCompare(a.dateCreation)).slice(0, 3)
@@ -626,13 +641,37 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
           .map(n => devis.find(d => d.numero.toUpperCase() === n))
           .filter((d): d is NonNullable<typeof d> => !!d);
         /* Les dossiers Odoo nommés dans le mail (« ACHAT P29317- AF041510 »), à ouvrir d'un clic. */
-        const dossiersOdoo = numerosOdooCites(`${m.sujet}\n${m.corps}`);
-        return { m, t, cl, ouverts, cites, dossiersOdoo, adresses: adressesDuMail(m, cl.client) };
+        return { m, t, cl, commande, ouverts, cites, dossiersOdoo, adresses: adressesDuMail(m, cl.client) };
       })
       .sort((a, b) =>
         (a.t ? RANG[a.t.categorie] : RANG_NON_TRIE) - (b.t ? RANG[b.t.categorie] : RANG_NON_TRIE)
         || b.m.recuLe.localeCompare(a.m.recuLe));
-  }, [mails, tri, ecartes, clients, fournisseurs, devis]);
+  }, [mails, tri, ecartes, clients, fournisseurs, devis, clientsCommandes]);
+
+  /* Les commandes AF… des mails sans client : une lecture Odoo pour toutes,
+     chaque numéro demandé une fois par chargement de la page. */
+  const commandesADemander = useMemo(() => [...new Set(mails
+    .filter(m => !ecartes[m.id])
+    .flatMap(m => numerosOdooCites(`${m.sujet}\n${m.corps}`))
+    .filter(n => n.modele === 'sale.order')
+    .map(n => n.numero))]
+    .filter(n => !(n in memoire.clientsCommandes)).sort(), [mails, ecartes, clientsCommandes]);
+
+  useEffect(() => {
+    if (!open || !commandesADemander.length) return;
+    const lot = commandesADemander.slice(0, 50);
+    lot.forEach(n => { memoire.clientsCommandes[n] = null; });
+    clientsDesCommandes(lot)
+      .then(r => {
+        memoire.clientsCommandes = { ...memoire.clientsCommandes, ...r };
+        setClientsCommandes(memoire.clientsCommandes);
+      })
+      .catch(e => {
+        /* Odoo muet (ou fonction pas encore redéployée) : pas de relance à
+           chaque relecture du dossier, la page suivante redemandera. */
+        console.warn('[agent mail] client des commandes Odoo', e);
+      });
+  }, [open, commandesADemander]);
 
   /* Les demandes à rapprocher : une seule lecture Odoo pour toutes, et pas
      tant que le tri tourne (chaque lot changerait la liste). */
@@ -661,7 +700,7 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
       ...l,
       odoo: rapproche,
       valeurs: {
-        client: l.cl.client ? l.cl.client.societe || l.cl.client.nom : l.t?.societe,
+        client: l.cl.client ? l.cl.client.societe || l.cl.client.nom : l.commande?.odoo.nom || l.t?.societe,
         chantier: l.t?.chantier,
         expediteur: l.m.deNom || l.m.deEmail,
       } as Record<Critere, string | undefined>,
@@ -670,7 +709,7 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
         l.m.sujet, l.m.deNom, l.m.deEmail, l.m.corps, ...l.m.piecesJointes,
         l.t && CATEGORIE_MAIL[l.t.categorie].label, l.t?.resume, l.t?.societe, l.t?.chantier, l.t?.delai, ...(l.t?.demandes ?? []),
         ...l.cl.candidats.map(c => `${c.societe ?? ''} ${c.nom ?? ''}`),
-        l.cl.client?.societe, l.cl.client?.nom,
+        l.cl.client?.societe, l.cl.client?.nom, l.commande?.odoo.nom,
         ...l.ouverts.map(d => d.numero), ...l.cites.map(d => d.numero), ...l.dossiersOdoo.map(n => n.numero),
         rapproche?.devis.numero,
       ]),
@@ -1066,7 +1105,7 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
             </p>
           )}
 
-          {visibles.map(({ m, t, cl, ouverts, cites, dossiersOdoo, odoo: rapproche }, i) => {
+          {visibles.map(({ m, t, cl, commande, ouverts, cites, dossiersOdoo, odoo: rapproche }, i) => {
             const cat = t ? CATEGORIE_MAIL[t.categorie] : null;
             const occupe = enCours === m.id;
             const groupe = groupeDe(t);
@@ -1135,7 +1174,11 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                   {cl.client ? (
                     <span>Client : <strong>{cl.client.societe || cl.client.nom}</strong>
-                      <span className="text-muted-foreground"> ({cl.comment === 'adresse' ? 'adresse connue' : cl.comment === 'personne' ? 'même personne' : 'même domaine'})</span>
+                      <span className="text-muted-foreground"> ({cl.comment === 'adresse' ? 'adresse connue' : cl.comment === 'personne' ? 'même personne' : cl.comment === 'commande' ? `client de la commande Odoo ${commande?.numero ?? ''}` : 'même domaine'})</span>
+                    </span>
+                  ) : commande ? (
+                    <span>Client : <strong>{commande.odoo.nom}</strong>
+                      <span className="text-muted-foreground"> (commande Odoo {commande.numero} — pas de fiche au CRM)</span>
                     </span>
                   ) : cl.comment === 'plusieurs' ? (
                     <span className="text-warning">Plusieurs fiches possibles : {cl.candidats.slice(0, 3).map(c => c.societe || c.nom).join(', ')} — à vérifier</span>

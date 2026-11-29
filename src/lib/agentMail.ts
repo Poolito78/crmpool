@@ -370,7 +370,7 @@ export function optionsDeFiltre(valeurs: (string | undefined)[]): OptionFiltre[]
 export interface ClientDuMail<C> {
   client?: C;
   /** Comment la fiche a été trouvée — ou pourquoi aucune n'est retenue. */
-  comment: 'adresse' | 'personne' | 'domaine' | 'plusieurs' | 'inconnu';
+  comment: 'adresse' | 'personne' | 'domaine' | 'commande' | 'plusieurs' | 'inconnu';
   candidats: C[];
 }
 

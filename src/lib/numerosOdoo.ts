@@ -49,6 +49,38 @@ export function numerosOdooCites(texte: string): NumeroOdoo[] {
     .filter(n => !vus.has(n.numero) && vus.add(n.numero) !== undefined);
 }
 
+/**
+ * LE CLIENT D'UNE COMMANDE CITÉE PAR UN MAIL INTERNE.
+ *
+ * « ISOSIGN SAS (MS) Commande (Ref AF042909) » : l'accusé de réception part
+ * d'une assistante d'ISOSIGN, le mail ne nomme le client nulle part et l'IA
+ * le voyait « se présenter comme ISOSIGN ». Le client est dans la commande :
+ * `odoo-devis-mails` (mode `clients`, LECTURE SEULE) rend la SOCIÉTÉ de
+ * chaque AF… cité, et `rapprocherClient` (`ventesOdoo.ts`) cherche sa fiche
+ * MonCRM — partenaire #id des notes, TVA, courriel, nom exact ; jamais « à
+ * peu près ». Introuvable au CRM, le nom Odoo s'affiche tel quel.
+ */
+export interface ClientCommandeOdoo {
+  id: number;
+  nom: string;
+  email: string;
+  tva: string;
+  ref: string;
+  etat: string;
+  refClient?: string;
+  chantier?: string;
+}
+
+export async function clientsDesCommandes(numeros: string[]): Promise<Record<string, ClientCommandeOdoo>> {
+  const af = [...new Set(numeros.filter(n => /^AF\d{6}$/.test(n)))];
+  if (!af.length) return {};
+  const { data, error } = await supabase.functions.invoke('odoo-devis-mails', { body: { mode: 'clients', numeros: af } });
+  if (error) throw new Error(error.message || 'Odoo injoignable');
+  if (data?.erreur) throw new Error(data.erreur);
+  /* Une fonction d'avant le mode « clients » répond « date depuis attendue ». */
+  return (data?.clients ?? {}) as Record<string, ClientCommandeOdoo>;
+}
+
 /** Les liens déjà retrouvés : un second clic n'interroge plus Odoo. */
 const connus = new Map<string, string>();
 
