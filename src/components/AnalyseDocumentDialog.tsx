@@ -14,6 +14,7 @@ import VoiceButton from '@/components/ui/VoiceButton';
 import { toast } from 'sonner';
 import { lireBonsPourExecution, pagesEnImages, ensemblesBpe, estTasmanPal, type BonPourExecution } from '@/lib/bonPourExecution';
 import { analyserDocument, extraireItemsPDF, extrairePagesPDF, redresserMilliers, type DocumentAnalysis, type LigneAnalysee, type TypeDocument, TYPE_LABELS } from '@/lib/analyseDocument';
+import { convertirPeintureTeintee } from '@/lib/peintureTeintee';
 import {
   estPlanKadri, lirePlanDirectionnel, aLireSurImage, avecPanneauxLus, lignesDuPlan, bilanPlan, titreEnsemble, codificationPal,
   TAUX_PAL_REFERENCE,
@@ -1899,6 +1900,20 @@ const [contratOdoo, setContratOdoo] = useState<
       if (milliers) toast.info(`${milliers} prix relu${milliers > 1 ? 's' : ''} sur le document : millier oublié par la lecture.`);
       const texteEcrit = lireSource ? await lireSource().catch(() => '') : '';
       if (texteEcrit) setPortEcrit({ poids: lirePoidsEcrit(texteEcrit), codePostal: lireCodePostalLivraison(texteEcrit) });
+      /* « 220 m² de peinture neutre rouge RAL 3016 » : un seau de neutre ISOMARK
+         et son pigment, pas une « peinture rouge » cherchée chez Odoo. */
+      if (analysis.typeDocument === 'demande_devis') {
+        const peinture = convertirPeintureTeintee(analysis.lignes, texteEcrit || analyseTexteRef.current || texteCtx);
+        if (peinture) {
+          analysis = {
+            ...analysis,
+            lignes: peinture.lignes,
+            notes: [analysis.notes, ...peinture.explications.map(e => `Peinture neutre : ${e}`)].filter(Boolean).join('\n') || undefined,
+          };
+          if (peinture.explications.length) toast.info(`Peinture neutre ISOMARK : ${peinture.explications.join(' ; ')}`, { duration: 10000 });
+          for (const p of peinture.aPreciser) toast.warning(p, { duration: 12000 });
+        }
+      }
       setResult(analysis);
       if (isFournisseurDoc(analysis.typeDocument) && analysis.numeroDocument) {
         const match = commandesFournisseur.find(cf =>
@@ -3483,8 +3498,11 @@ const [contratOdoo, setContratOdoo] = useState<
     /* Souvenir d'un article Odoo absent du catalogue : il est retenu par la
        sélection Odoo (fiche lue à code exact), pas par un voisin local. */
     if (memoireDeLigne.has(i) && !varianteDOffice.has(i)) return undefined;
+    /* Code Odoo posé par une règle (neutre ISOMARK, pigment 2,5 kg) : la fiche
+       lue par ce code fait foi, jamais un voisin local (PIGMENT2KG). */
+    if (result?.lignes?.[i]?.referenceImposee) return undefined;
     return varianteDOffice.get(i) ?? rapprochements.get(i)?.meilleur;
-  }, [choixProduit, produits, rapprochements, varianteDOffice, memoireDeLigne]);
+  }, [choixProduit, produits, rapprochements, varianteDOffice, memoireDeLigne, result]);
 
   /* ── Devis fournisseur ─────────────────────────────────────────────────── */
 

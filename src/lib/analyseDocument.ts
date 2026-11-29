@@ -87,6 +87,12 @@ export interface LigneAnalysee {
   composants?: ComposantLu[];
   /** Les mentions du fournisseur sous le kit (« Pinces livrées non montées »). */
   notesKit?: string[];
+  /**
+   * La référence est un CODE ODOO posé par une règle (`peintureTeintee.ts`),
+   * pas la lecture d'un document : la fiche se lit par ce code, et aucun
+   * article voisin du catalogue local ne lui est substitué.
+   */
+  referenceImposee?: boolean;
 }
 
 export interface DocumentAnalysis {
