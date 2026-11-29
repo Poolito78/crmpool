@@ -333,6 +333,24 @@ describe('corrigerTriFournisseur — la commande d’achat P…', () => {
     /* Le mot ACHAT devant un P… reste prioritaire. */
     expect(corrigerTriFournisseur(tri('autre'), { ...m, sujet: 'ACHAT P29317 Commande (Ref AF041081)' }, [], [])?.categorie).toBe('commande_achat');
   });
+  it('« TR: AFC Communication - Devis DV5261 pour Emmanuelle DIEVAL » : devis fournisseur, jugé sur l’expéditeur d’origine', () => {
+    const corps = [
+      'Pour info', '',
+      'De : Damien GIFFARD <d.giffard@afc-communication.fr>',
+      'Envoyé : mardi 4 novembre 2026 14:10',
+      'À : Emmanuelle DIEVAL <e.dieval@isosign.fr>',
+      'Objet : AFC Communication - Devis DV5261 pour Emmanuelle DIEVAL | Prefa B52',
+      '', 'Bonjour, veuillez trouver notre devis.',
+    ].join('\n');
+    const m = { sujet: 'TR: AFC Communication - Devis DV5261 pour Emmanuelle DIEVAL | Prefa B52', deEmail: 'e.dieval@isosign.fr', corps };
+    const afc = [{ email: 'd.giffard@afc-communication.fr' }];
+    expect(corrigerTriFournisseur(tri('autre'), m, afc, [])?.categorie).toBe('devis_fournisseur');
+    expect(corrigerTriFournisseur(tri('demande_devis'), m, afc, [])?.categorie).toBe('devis_fournisseur');
+    /* Sans fiche fournisseur pour l'expéditeur d'origine : rien. */
+    expect(corrigerTriFournisseur(tri('autre'), m, [], [])?.categorie).toBe('autre');
+    /* L'adresse du collègue seule ne fait pas un fournisseur. */
+    expect(corrigerTriFournisseur(tri('autre'), { ...m, corps: 'Pour info' }, afc, [])?.categorie).toBe('autre');
+  });
   it('« (Ref AF041868) » + « accusé de réception de commande » envoyé par une assistante : commande client', () => {
     const m = {
       sujet: 'ISOSIGN SAS (MS) (Ref AF041868) (Chantier CD9508 / MONTHERME)',

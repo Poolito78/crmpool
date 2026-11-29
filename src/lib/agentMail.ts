@@ -339,6 +339,10 @@ const DEVIS_POUR_NOUS = /\b(devis|offre|proforma|pro forma|cotation|chiffrage)\b
  * Appliqué à l'affichage : un tri gardé d'avant la règle se corrige aussi.
  * Seules une demande de devis et la catégorie « autre » sont reprises.
  * Avant tout : une commande d'achat (`estCommandeAchat`) sort des commandes.
+ *
+ * ⚠️ Un mail TRANSFÉRÉ par un collègue (« TR: AFC Communication - Devis DV5261
+ * pour Emmanuelle DIEVAL », 04/11) se juge sur l'expéditeur D'ORIGINE, lu
+ * sous « De : » (`mailTransfere`) : l'adresse du collègue ne dit rien.
  */
 export function corrigerTriFournisseur(
   t: TriMail | undefined,
@@ -347,14 +351,22 @@ export function corrigerTriFournisseur(
   clients: ClientAvecContacts[],
 ): TriMail | undefined {
   if (t && estCommandeAchat(t, m)) return { ...t, categorie: 'commande_achat' };
-  if (t && confirmationFournisseur(t, m, fournisseurs, clients)) return { ...t, categorie: 'commande_achat' };
   if (t && estAccuseCommandeClient(t, m)) return { ...t, categorie: 'commande' };
+  const origine = { ...m, deEmail: expediteurDOrigine(m) };
+  if (t && confirmationFournisseur(t, origine, fournisseurs, clients)) return { ...t, categorie: 'commande_achat' };
   if (!t || (t.categorie !== 'demande_devis' && t.categorie !== 'autre')) return t;
   const parObjet = DEVIS_POUR_NOUS.test(m.sujet) && !/\bdemande\b/i.test(m.sujet);
-  if (parObjet || estAdresseFournisseur(m.deEmail, fournisseurs, clients)) {
+  if (parObjet || estAdresseFournisseur(origine.deEmail, fournisseurs, clients)) {
     return { ...t, categorie: 'devis_fournisseur' };
   }
   return t;
+}
+
+/** L'adresse qui a écrit : celle du mail, ou — transfert d'un collègue — celle d'origine. */
+function expediteurDOrigine(m: { sujet: string; deEmail: string; corps?: string }): string {
+  if (!EXPEDITEUR_MAISON.test(m.deEmail || '')) return m.deEmail;
+  const origine = mailTransfere(m.corps || '', m.sujet).deEmail;
+  return origine && !EXPEDITEUR_MAISON.test(origine) ? origine : m.deEmail;
 }
 
 /* « Confirmation commande », « Accusé de réception de commande », « ARC »,
