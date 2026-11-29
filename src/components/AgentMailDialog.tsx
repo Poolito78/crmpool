@@ -81,7 +81,7 @@ import {
   idFichier, lancerMacroOutlook, lienOutlook, lireDossiersOutlook, lireIndexOutlook, lireMailFichier, nomDossierMails, rangerTraite, remettreATraiter,
 } from '@/lib/dossierMails';
 import {
-  type ClientDuMail, type MailAgent, type TriMail, CATEGORIE_MAIL, montantDuMail, cleDeFiltre, clientDuMail, contientTousLesMots, corrigerTriFournisseur, estFichierMail, invitationTri, lireTri,
+  type ClientDuMail, type MailAgent, type TriMail, CATEGORIE_MAIL, commandeSelonOdoo, montantDuMail, cleDeFiltre, clientDuMail, contientTousLesMots, corrigerTriFournisseur, estFichierMail, invitationTri, lireTri,
   motsCherches, numerosDevisCites, optionsDeFiltre, texteCherchable, triSansModele,
 } from '@/lib/agentMail';
 import {
@@ -668,8 +668,11 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
       .filter(m => !ecartes[m.id])
       .filter(m => m.duDossier || m.source !== 'fichier' || !duDossier.has(cle(m)))
       .map(m => {
-        const t = corrigerTriFournisseur(tri.get(m.id), m, fournisseurs, clients);
         const interne = EXPEDITEUR_INTERNE.test(m.deEmail);
+        /* « (Ref AF…) » d'une assistante : commande client si Odoo dit la pièce confirmée. */
+        const t = commandeSelonOdoo(
+          corrigerTriFournisseur(tri.get(m.id), m, fournisseurs, clients), m.sujet,
+          n => (interne ? clientsCommandes[n]?.etat : undefined));
         const dossiersOdoo = numerosOdooCites(`${m.sujet}\n${m.corps}`);
         let cl: ClientDuMail<(typeof clients)[number]> = interne ? { comment: 'inconnu', candidats: [] } : clientDuMail(m.deEmail, `${m.deNom}\n${m.corps}`, clients);
         /* Accusé de réception envoyé par une assistante : le client est celui

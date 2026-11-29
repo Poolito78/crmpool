@@ -253,9 +253,41 @@ const ACCUSE_ODOO = /\bcommande\s*\(\s*ref\.?\s*AF[\s-]?\d{6}(?![0-9])/i;
  * au client pour SA commande. L'objet suffit, sans le modèle — hors demande
  * de devis et hors commande d'achat (déjà tranchée avant).
  */
-function estAccuseCommandeClient(t: Pick<TriMail, 'categorie'>, m: { sujet: string }): boolean {
+function estAccuseCommandeClient(t: Pick<TriMail, 'categorie'>, m: { sujet: string; corps?: string; deEmail?: string }): boolean {
   if (t.categorie === 'commande' || t.categorie === 'commande_achat' || t.categorie === 'demande_devis') return false;
-  return ACCUSE_ODOO.test(String(m.sujet || ''));
+  const sujet = String(m.sujet || '');
+  if (ACCUSE_ODOO.test(sujet)) return true;
+  /* « (Ref AF041868) » + « Veuillez trouver ci-joint votre accusé de réception
+     de commande », envoyé par une assistante ou un assistant d'ISOSIGN au
+     client : notre adresse, notre numéro de vente ET la formule de l'accusé.
+     L'accusé d'un fournisseur ne part jamais de chez nous. */
+  return EXPEDITEUR_MAISON.test(String(m.deEmail || ''))
+    && NUMERO_VENTE.test(sujet) && ACCUSE_TEXTE.test(String(m.corps || ''));
+}
+
+const ACCUSE_TEXTE = /accus[ée] de r[ée]ception de (votre |la |notre )?commande/i;
+const EXPEDITEUR_MAISON = /@(isofloor|isosign|so-signal|sti-fr)\./i;
+
+/* « ISOSIGN SAS (MS) (Ref AF041868) (Chantier …) » : sans le mot Commande. */
+const REF_ODOO = /\(\s*ref\.?\s*(AF[\s-]?\d{6})(?![0-9])/i;
+
+/**
+ * « ISOSIGN SAS (MS) (Ref AF041868) » (12/11, AR avec BAT) : l'objet ne dit
+ * pas « Commande », et Odoo envoie AUSSI ses devis sous ce nom — l'objet seul
+ * ne tranche pas. C'est l'état de la pièce chez Odoo (`odoo-devis-mails`,
+ * mode clients) qui le fait : commande confirmée (`sale`, `done`) = commande
+ * client ; devis (`draft`, `sent`) ou état inconnu = rien ne change.
+ */
+export function commandeSelonOdoo(
+  t: TriMail | undefined,
+  sujet: string,
+  etatOdoo: (numero: string) => string | undefined,
+): TriMail | undefined {
+  if (!t || (t.categorie !== 'autre' && t.categorie !== 'suite_devis')) return t;
+  const ref = String(sujet || '').match(REF_ODOO);
+  if (!ref) return t;
+  const etat = etatOdoo(ref[1].replace(/[\s-]/g, '').toUpperCase());
+  return etat === 'sale' || etat === 'done' ? { ...t, categorie: 'commande' } : t;
 }
 
 /**

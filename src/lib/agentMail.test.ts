@@ -4,7 +4,7 @@ import {
   enteteEml, decoderMotsEncodes, dateDuNom, estFichierMail, pieceJointeUtile,
   mailTransfere, dateEnFrancais, emlSynthetique, corpsEtFil,
   triSansModele, motsCherches, texteCherchable, contientTousLesMots, optionsDeFiltre, cleDeFiltre,
-  corrigerTriFournisseur, estAdresseFournisseur, montantDuMail, type TriMail,
+  corrigerTriFournisseur, estAdresseFournisseur, montantDuMail, commandeSelonOdoo, type TriMail,
 } from './agentMail';
 import { decouperFil, coupeSignatures } from './chiffrage';
 
@@ -332,6 +332,27 @@ describe('corrigerTriFournisseur — la commande d’achat P…', () => {
     expect(corrigerTriFournisseur(tri('demande_devis'), m, [], [])?.categorie).toBe('demande_devis');
     /* Le mot ACHAT devant un P… reste prioritaire. */
     expect(corrigerTriFournisseur(tri('autre'), { ...m, sujet: 'ACHAT P29317 Commande (Ref AF041081)' }, [], [])?.categorie).toBe('commande_achat');
+  });
+  it('« (Ref AF041868) » + « accusé de réception de commande » envoyé par une assistante : commande client', () => {
+    const m = {
+      sujet: 'ISOSIGN SAS (MS) (Ref AF041868) (Chantier CD9508 / MONTHERME)',
+      deEmail: 'l.soltysiak@isosign.fr',
+      corps: 'Bonjour,\nVeuillez trouver ci-joint votre accusé de réception de commande AF041868 et les BAT à valider.',
+    };
+    expect(corrigerTriFournisseur(tri('autre'), m, [], [])?.categorie).toBe('commande');
+    /* Le même texte venu de l'extérieur, ou sans AF… dans l'objet : rien. */
+    expect(corrigerTriFournisseur(tri('autre'), { ...m, deEmail: 'adv@fournisseur.fr' }, [], [])?.categorie).toBe('autre');
+    expect(corrigerTriFournisseur(tri('autre'), { ...m, sujet: 'Votre commande' }, [], [])?.categorie).toBe('autre');
+  });
+  it('« ISOSIGN SAS (MS) (Ref AF041868) » : commande client si Odoo dit commande confirmée', () => {
+    const t = tri('autre');
+    const sujet = 'ISOSIGN SAS (MS) (Ref AF041868) (Chantier CD9508 / MONTHERME)';
+    expect(commandeSelonOdoo(t, sujet, () => 'sale')?.categorie).toBe('commande');
+    expect(commandeSelonOdoo(t, sujet, () => 'done')?.categorie).toBe('commande');
+    expect(commandeSelonOdoo(t, sujet, () => 'sent')?.categorie).toBe('autre');
+    expect(commandeSelonOdoo(t, sujet, () => undefined)?.categorie).toBe('autre');
+    expect(commandeSelonOdoo(tri('demande_devis'), sujet, () => 'sale')?.categorie).toBe('demande_devis');
+    expect(commandeSelonOdoo(t, 'Point chantier AF041868', () => 'sale')?.categorie).toBe('autre');
   });
   it('l’accusé de réception AF… reste une commande client', () => {
     const m = { sujet: 'ISOSIGN SAS (MS) Commande (Ref AF042909) (Chantier BCF28837 - Partie 2)', deEmail: interne, corps: '' };
