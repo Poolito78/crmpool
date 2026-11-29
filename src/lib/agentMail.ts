@@ -242,6 +242,8 @@ const CATEGORIES = new Set<CategorieMail>(['demande_devis', 'suite_devis', 'devi
    commande client, P + 5 chiffres = commande d'achat. */
 const NUMERO_ACHAT = /(?<![A-Z0-9])P[\s-]?\d{5}(?![0-9])/i;
 const NUMERO_VENTE = /(?<![A-Z0-9])AF[\s-]?\d{6}(?![0-9])/i;
+/* « ACHAT P29317 », « achat n° P29317 » : le mot achat juste devant le P…. */
+const ACHAT_NOMME = /\bachats?\b[^\n]{0,15}(?<![A-Z0-9])P[\s-]?\d{5}(?![0-9])/i;
 
 /**
  * Le montant écrit juste sous le numéro dans le mail d'Odoo (« AF042909 /
@@ -265,15 +267,17 @@ export function montantDuMail(corps: string, numero: string): number | undefined
  * collègue passe à un fournisseur, en copie, passait en « Commande » au
  * milieu des commandes clients (27/11). Un numéro P… sans AF… dans l'objet
  * — ou dans le mail d'une « commande » — en fait une commande d'achat.
- * « Re: ACHAT P29317- AF041510 » cite les deux : le modèle tranche.
+ * « Re: ACHAT P29317- AF041510 » cite les deux, mais le mot « ACHAT » devant
+ * le P… tranche : c'est le retour du fournisseur sur notre commande (QRM,
+ * 06/11), l'AF… n'est que la vente qu'elle sert. Hors demande de devis.
  */
 export function estCommandeAchat(t: Pick<TriMail, 'categorie'>, m: { sujet: string; corps?: string }): boolean {
-  if (t.categorie !== 'commande' && t.categorie !== 'autre') return false;
   const sujet = String(m.sujet || '');
+  if (t.categorie !== 'demande_devis' && t.categorie !== 'commande_achat' && ACHAT_NOMME.test(sujet)) return true;
+  if (t.categorie !== 'commande' && t.categorie !== 'autre') return false;
   if (NUMERO_ACHAT.test(sujet) && !NUMERO_VENTE.test(sujet)) return true;
   if (t.categorie !== 'commande') return false;
-  const tout = `${sujet}
-${m.corps || ''}`;
+  const tout = `${sujet}\n${m.corps || ''}`;
   return NUMERO_ACHAT.test(tout) && !NUMERO_VENTE.test(tout);
 }
 

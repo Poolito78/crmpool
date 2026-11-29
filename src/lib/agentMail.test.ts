@@ -329,8 +329,16 @@ describe('corrigerTriFournisseur — la commande d’achat P…', () => {
     const m = { sujet: 'ISOSIGN SAS (MS) Commande (Ref AF042909) (Chantier BCF28837 - Partie 2)', deEmail: interne, corps: '' };
     expect(corrigerTriFournisseur(tri('commande'), m, [], [])?.categorie).toBe('commande');
   });
-  it('un mail qui cite les deux, ou un profil P50, n’est pas tranché ici', () => {
-    expect(corrigerTriFournisseur(tri('commande'), { sujet: 'Re: ACHAT P29317- AF041510', deEmail: interne, corps: '' }, [], [])?.categorie).toBe('commande');
+  it('« Re: ACHAT P29317- AF041510 » : le mot ACHAT devant le P… tranche, même venant d’une fiche client', () => {
+    const m = { sujet: 'Re: ACHAT P29317- AF041510', deEmail: 'contact.qrm@gmail.com', corps: '' };
+    const qrm = [{ email: 'contact.qrm@gmail.com' } as never];
+    expect(corrigerTriFournisseur(tri('commande'), m, [], qrm)?.categorie).toBe('commande_achat');
+    expect(corrigerTriFournisseur(tri('suite_devis'), m, [], qrm)?.categorie).toBe('commande_achat');
+    expect(corrigerTriFournisseur(tri('demande_devis'), m, [], qrm)?.categorie).toBe('demande_devis');
+  });
+  it('sans le mot achat, un mail qui cite les deux, ou un profil P50, n’est pas tranché ici', () => {
+    expect(corrigerTriFournisseur(tri('commande'), { sujet: 'Re: P29317- AF041510', deEmail: interne, corps: '' }, [], [])?.categorie).toBe('commande');
+    expect(corrigerTriFournisseur(tri('commande'), { sujet: 'Achat de panneaux P50 1000', deEmail: 'a@client.fr', corps: '' }, [], [])?.categorie).toBe('commande');
     expect(corrigerTriFournisseur(tri('commande'), { sujet: 'Commande panneaux P50', deEmail: 'a@client.fr', corps: '' }, [], [])?.categorie).toBe('commande');
   });
   it('dans le corps : seulement pour un mail déjà classé « commande »', () => {
