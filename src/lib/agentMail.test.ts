@@ -301,3 +301,30 @@ describe('devis REÇU d\'un fournisseur', () => {
     expect(lireTri('[{"id":"a","categorie":"devis_fournisseur"}]', ['a']).get('a')?.categorie).toBe('devis_fournisseur');
   });
 });
+
+describe('corrigerTriFournisseur — la commande d’achat P…', () => {
+  const tri = (categorie: TriMail['categorie']): TriMail => ({ id: 'x', categorie, confiance: 90, resume: '', demandes: [] });
+  const interne = 'e.dieval@isosign.fr';
+  it('« ISOSIGN SAS (MS) Commande (Ref P30217) » sort des commandes clients', () => {
+    const m = { sujet: 'ISOSIGN SAS (MS) Commande (Ref P30217)', deEmail: interne, corps: '' };
+    expect(corrigerTriFournisseur(tri('commande'), m, [], [])?.categorie).toBe('commande_achat');
+    expect(corrigerTriFournisseur(tri('autre'), m, [], [])?.categorie).toBe('commande_achat');
+  });
+  it('l’accusé de réception AF… reste une commande client', () => {
+    const m = { sujet: 'ISOSIGN SAS (MS) Commande (Ref AF042909) (Chantier BCF28837 - Partie 2)', deEmail: interne, corps: '' };
+    expect(corrigerTriFournisseur(tri('commande'), m, [], [])?.categorie).toBe('commande');
+  });
+  it('un mail qui cite les deux, ou un profil P50, n’est pas tranché ici', () => {
+    expect(corrigerTriFournisseur(tri('commande'), { sujet: 'Re: ACHAT P29317- AF041510', deEmail: interne, corps: '' }, [], [])?.categorie).toBe('commande');
+    expect(corrigerTriFournisseur(tri('commande'), { sujet: 'Commande panneaux P50', deEmail: 'a@client.fr', corps: '' }, [], [])?.categorie).toBe('commande');
+  });
+  it('dans le corps : seulement pour un mail déjà classé « commande »', () => {
+    const m = { sujet: 'Commande', deEmail: interne, corps: 'Veuillez trouver notre commande P30217.' };
+    expect(corrigerTriFournisseur(tri('commande'), m, [], [])?.categorie).toBe('commande_achat');
+    expect(corrigerTriFournisseur(tri('autre'), m, [], [])?.categorie).toBe('autre');
+  });
+  it('une demande de devis qui cite un P… reste une demande', () => {
+    const m = { sujet: 'Demande de prix suite P30217', deEmail: 'a@client.fr', corps: '' };
+    expect(corrigerTriFournisseur(tri('demande_devis'), m, [], [])?.categorie).toBe('demande_devis');
+  });
+});

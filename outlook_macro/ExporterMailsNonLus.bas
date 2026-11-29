@@ -204,6 +204,37 @@ Public Sub RepasserSiBesoin()
 End Sub
 
 ' ------------------------------------------------------------
+' Un mail vient de SORTIR de la boite (archive, classe, supprime) :
+' ThisOutlookSession appelle ceci a chaque retrait, sans attendre les 10
+' minutes de RepasserSiBesoin. Sans cela, un mail archive juste apres un
+' passage restait dans MonCRM (P30217, 29/11). Passage LEGER : la boite seule,
+' sans export ni lecture des envois ; ne range que ce qui n'y est plus.
+Public Sub RangerSortisDeLaBoite()
+    Const JOURS_MAX As Integer = 30
+    Dim liste    As Object
+    Dim it       As Object
+    Dim presents As Object
+    Dim limite   As Date
+    Dim lus      As Long
+
+    PreparerDossiers
+    limite = Now - JOURS_MAX
+    Set presents = CreateObject("Scripting.Dictionary")
+    presents.CompareMode = 1                                           ' vbTextCompare
+    Set liste = Application.GetNamespace("MAPI").GetDefaultFolder(6).Items   ' olFolderInbox
+    liste.Sort "[ReceivedTime]", True
+    For Each it In liste
+        If it.Class = 43 Then                                          ' olMail
+            If it.ReceivedTime < limite Then Exit For
+            lus = lus + 1
+            presents(NomDuMail(it)) = True
+        End If
+    Next it
+    ' Boite vide a la lecture : on ne range rien (voir ExporterMailsAgent).
+    If lus > 0 Then RangerHorsListe presents
+End Sub
+
+' ------------------------------------------------------------
 ' Les fils ou l'on a ecrit depuis la limite : fil -> dernier envoi. Repondre au
 ' dernier message d'un fil n'inscrit la reponse que sur celui-la : les
 ' precedents ne se reconnaissent que par ici.

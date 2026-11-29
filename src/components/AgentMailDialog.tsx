@@ -169,7 +169,7 @@ const PAUSE_TRI_MS = 15 * 60 * 1000;
 /** Au-delà, la macro ne tourne plus (un week-end sans mail en fait 63 h). */
 const EXPORT_PERIME_MS = 72 * 3600 * 1000;
 
-const RANG = { demande_devis: 0, suite_devis: 1, devis_fournisseur: 2, commande: 3, autre: 4 } as const;
+const RANG = { demande_devis: 0, suite_devis: 1, devis_fournisseur: 2, commande: 3, commande_achat: 3.2, autre: 4 } as const;
 /** Un mail pas encore trié se range entre les commandes et « Autre ». */
 const RANG_NON_TRIE = 3.5;
 
@@ -624,11 +624,14 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
         const dossiersOdoo = numerosOdooCites(`${m.sujet}\n${m.corps}`);
         let cl: ClientDuMail<(typeof clients)[number]> = interne ? { comment: 'inconnu', candidats: [] } : clientDuMail(m.deEmail, `${m.deNom}\n${m.corps}`, clients);
         /* Accusé de réception envoyé par une assistante : le client est celui
-           de la commande AF… citée, lu chez Odoo (`clientsDesCommandes`). */
-        const commande = cl.client ? undefined : dossiersOdoo
-          .map(n => ({ numero: n.numero, odoo: clientsCommandes[n.numero] }))
-          .find((x): x is { numero: string; odoo: ClientCommandeOdoo } => !!x.odoo);
-        if (commande) {
+           de la commande AF… citée, lu chez Odoo (`clientsDesCommandes`). Une
+           commande d'achat P… nomme un FOURNISSEUR : jamais pris pour le client. */
+        const achat = t?.categorie === 'commande_achat';
+        const commande = cl.client && !achat ? undefined : dossiersOdoo
+          .filter(n => n.modele === (achat ? 'purchase.order' : 'sale.order'))
+          .map(n => ({ numero: n.numero, odoo: clientsCommandes[n.numero], achat }))
+          .find((x): x is { numero: string; odoo: ClientCommandeOdoo; achat: boolean } => !!x.odoo);
+        if (commande && !achat) {
           const o = commande.odoo;
           const fiche = rapprocherClient({ id: o.id, nom: o.nom, email: o.email, tva: o.tva, estSociete: true, telephone: '', mobile: '', adresse: '', codePostal: '', ville: '' }, clients, new Map());
           if (fiche) cl = { client: fiche, comment: 'commande', candidats: [fiche] };
@@ -653,7 +656,6 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
   const commandesADemander = useMemo(() => [...new Set(mails
     .filter(m => !ecartes[m.id])
     .flatMap(m => numerosOdooCites(`${m.sujet}\n${m.corps}`))
-    .filter(n => n.modele === 'sale.order')
     .map(n => n.numero))]
     .filter(n => !(n in memoire.clientsCommandes)).sort(), [mails, ecartes, clientsCommandes]);
 
@@ -700,7 +702,7 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
       ...l,
       odoo: rapproche,
       valeurs: {
-        client: l.cl.client ? l.cl.client.societe || l.cl.client.nom : l.commande?.odoo.nom || l.t?.societe,
+        client: l.cl.client ? l.cl.client.societe || l.cl.client.nom : (l.commande && !l.commande.achat ? l.commande.odoo.nom : undefined) || l.t?.societe,
         chantier: l.t?.chantier,
         expediteur: l.m.deNom || l.m.deEmail,
       } as Record<Critere, string | undefined>,
@@ -1172,11 +1174,15 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
                 )}
 
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                  {cl.client ? (
+                  {t?.categorie === 'commande_achat' ? (
+                    commande?.achat
+                      ? <span>Fournisseur : <strong>{commande.odoo.nom}</strong><span className="text-muted-foreground"> (commande d'achat Odoo {commande.numero})</span></span>
+                      : <span className="text-muted-foreground">Commande d'achat{dossiersOdoo.some(n => n.modele === 'purchase.order') ? '' : ' — aucun numéro P… lu'}</span>
+                  ) : cl.client ? (
                     <span>Client : <strong>{cl.client.societe || cl.client.nom}</strong>
                       <span className="text-muted-foreground"> ({cl.comment === 'adresse' ? 'adresse connue' : cl.comment === 'personne' ? 'même personne' : cl.comment === 'commande' ? `client de la commande Odoo ${commande?.numero ?? ''}` : 'même domaine'})</span>
                     </span>
-                  ) : commande ? (
+                  ) : commande && !commande.achat ? (
                     <span>Client : <strong>{commande.odoo.nom}</strong>
                       <span className="text-muted-foreground"> (commande Odoo {commande.numero} — pas de fiche au CRM)</span>
                     </span>
@@ -1222,7 +1228,7 @@ export default function AgentMailDialog({ open, onOpenChange, onProposerDevis }:
                 )}
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  {t?.categorie === 'devis_fournisseur' ? (
+                  {t?.categorie === 'commande_achat' ? null : t?.categorie === 'devis_fournisseur' ? (
                     /* Le devis REÇU d'un fournisseur : l'analyse s'ouvre en « Devis fournisseur »
                        imposé, jamais en demande client à chiffrer. */
                     <Button size="sm" className="h-7 text-xs" disabled={occupe}

@@ -59,6 +59,9 @@ export function numerosOdooCites(texte: string): NumeroOdoo[] {
  * chaque AF… cité, et `rapprocherClient` (`ventesOdoo.ts`) cherche sa fiche
  * MonCRM — partenaire #id des notes, TVA, courriel, nom exact ; jamais « à
  * peu près ». Introuvable au CRM, le nom Odoo s'affiche tel quel.
+ *
+ * Une commande d'ACHAT P… rend son fournisseur : l'Agent mail l'affiche sur
+ * une « Commande achat », et ne le rapproche jamais d'une fiche client.
  */
 export interface ClientCommandeOdoo {
   id: number;
@@ -72,7 +75,7 @@ export interface ClientCommandeOdoo {
 }
 
 export async function clientsDesCommandes(numeros: string[]): Promise<Record<string, ClientCommandeOdoo>> {
-  const af = [...new Set(numeros.filter(n => /^AF\d{6}$/.test(n)))];
+  const af = [...new Set(numeros.filter(n => /^(AF\d{6}|P\d{5})$/.test(n)))];
   if (!af.length) return {};
   const { data, error } = await supabase.functions.invoke('odoo-devis-mails', { body: { mode: 'clients', numeros: af } });
   if (error) throw new Error(error.message || 'Odoo injoignable');

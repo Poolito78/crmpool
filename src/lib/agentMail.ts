@@ -35,13 +35,14 @@ import type { CorpsGemini } from './modelesIA';
 import { clientsParPersonne, type ClientAvecContacts } from './rapprochementClient';
 import { coupeSignature, decouperFil, societeDepuisEmail } from './chiffrage';
 
-export type CategorieMail = 'demande_devis' | 'suite_devis' | 'devis_fournisseur' | 'commande' | 'autre';
+export type CategorieMail = 'demande_devis' | 'suite_devis' | 'devis_fournisseur' | 'commande' | 'commande_achat' | 'autre';
 
 export const CATEGORIE_MAIL: Record<CategorieMail, { label: string; couleur: string }> = {
   demande_devis: { label: 'Demande de devis', couleur: 'bg-primary/10 text-primary' },
   suite_devis:   { label: 'Suite de devis',   couleur: 'bg-warning/15 text-warning' },
   devis_fournisseur: { label: 'Devis fournisseur', couleur: 'bg-violet-500/15 text-violet-700 dark:text-violet-300' },
-  commande:      { label: 'Commande',         couleur: 'bg-success/15 text-success' },
+  commande:      { label: 'Commande client',  couleur: 'bg-success/15 text-success' },
+  commande_achat: { label: 'Commande achat',  couleur: 'bg-sky-500/15 text-sky-700 dark:text-sky-300' },
   autre:         { label: 'Autre',            couleur: 'bg-muted text-muted-foreground' },
 };
 
@@ -175,7 +176,8 @@ Pour CHAQUE mail fourni, rends un objet JSON :
 - "categorie" : "demande_devis" (un client ou prospect NOUS demande un prix, un chiffrage, une offre, une cotation, un tarif pour des articles ou un chantier),
   "suite_devis" (question, relance, modification ou réponse sur un devis que nous avons envoyé),
   "devis_fournisseur" (un FOURNISSEUR nous envoie SON devis, son offre de prix, sa proforma ou son tarif — adressé à ISOSIGN / ISOFLOOR / ISOMARK, ex. « Devis DV5308 pour ISOSIGN » : c'est un achat, jamais une demande de devis),
-  "commande" (bon de commande, accord, commande ferme),
+  "commande" (un CLIENT nous passe commande, accord, commande ferme, accusé de réception d'une commande client AF…),
+  "commande_achat" (une commande que NOUS passons à un fournisseur : bon de commande d'achat, numéro P suivi de 5 chiffres, ex. « Commande (Ref P30217) »),
   "autre" (tout le reste : publicité, newsletter, interne, facture fournisseur, notification automatique…) ;
 - "confiance" : 0 à 100 ;
 - "resume" : 1 à 2 phrases en français, factuelles ;
@@ -234,7 +236,29 @@ export function triSansModele(m: Pick<MailATrier, 'id' | 'deEmail'>): TriMail | 
   return { id: m.id, categorie: 'autre', confiance: 100, resume: 'Message automatique.', demandes: [] };
 }
 
-const CATEGORIES = new Set<CategorieMail>(['demande_devis', 'suite_devis', 'devis_fournisseur', 'commande', 'autre']);
+const CATEGORIES = new Set<CategorieMail>(['demande_devis', 'suite_devis', 'devis_fournisseur', 'commande', 'commande_achat', 'autre']);
+
+/* Les numéros Odoo d'ISOSIGN (`numerosOdoo.ts`) : AF + 6 chiffres = devis /
+   commande client, P + 5 chiffres = commande d'achat. */
+const NUMERO_ACHAT = /(?<![A-Z0-9])P[\s-]?\d{5}(?![0-9])/i;
+const NUMERO_VENTE = /(?<![A-Z0-9])AF[\s-]?\d{6}(?![0-9])/i;
+
+/**
+ * « ISOSIGN SAS (MS) Commande (Ref P30217) » : la commande d'achat qu'une
+ * collègue passe à un fournisseur, en copie, passait en « Commande » au
+ * milieu des commandes clients (27/11). Un numéro P… sans AF… dans l'objet
+ * — ou dans le mail d'une « commande » — en fait une commande d'achat.
+ * « Re: ACHAT P29317- AF041510 » cite les deux : le modèle tranche.
+ */
+export function estCommandeAchat(t: Pick<TriMail, 'categorie'>, m: { sujet: string; corps?: string }): boolean {
+  if (t.categorie !== 'commande' && t.categorie !== 'autre') return false;
+  const sujet = String(m.sujet || '');
+  if (NUMERO_ACHAT.test(sujet) && !NUMERO_VENTE.test(sujet)) return true;
+  if (t.categorie !== 'commande') return false;
+  const tout = `${sujet}
+${m.corps || ''}`;
+  return NUMERO_ACHAT.test(tout) && !NUMERO_VENTE.test(tout);
+}
 
 /** « Devis DV5308 pour ISOSIGN » : un devis qui NOUS est adressé, donc venu d'un fournisseur. */
 const DEVIS_POUR_NOUS = /\b(devis|offre|proforma|pro forma|cotation|chiffrage)\b.{0,60}\bpour\s+(?:la\s+soci[ée]t[ée]\s+)?(isosign|isofloor|isomark)\b/i;
@@ -248,13 +272,15 @@ const DEVIS_POUR_NOUS = /\b(devis|offre|proforma|pro forma|cotation|chiffrage)\b
  *  - l'adresse, ou son domaine, est celle d'une fiche FOURNISSEUR et d'aucun client.
  * Appliqué à l'affichage : un tri gardé d'avant la règle se corrige aussi.
  * Seules une demande de devis et la catégorie « autre » sont reprises.
+ * Avant tout : une commande d'achat (`estCommandeAchat`) sort des commandes.
  */
 export function corrigerTriFournisseur(
   t: TriMail | undefined,
-  m: Pick<MailATrier, 'sujet' | 'deEmail'>,
+  m: Pick<MailATrier, 'sujet' | 'deEmail'> & { corps?: string },
   fournisseurs: { email?: string }[],
   clients: ClientAvecContacts[],
 ): TriMail | undefined {
+  if (t && estCommandeAchat(t, m)) return { ...t, categorie: 'commande_achat' };
   if (!t || (t.categorie !== 'demande_devis' && t.categorie !== 'autre')) return t;
   const parObjet = DEVIS_POUR_NOUS.test(m.sujet) && !/\bdemande\b/i.test(m.sujet);
   if (parObjet || estAdresseFournisseur(m.deEmail, fournisseurs, clients)) {

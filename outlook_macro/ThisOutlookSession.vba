@@ -11,8 +11,10 @@
 '  - Au demarrage d'Outlook : rattrapage silencieux (memes regles que le
 '    bouton) : exporte ce qui est arrive, range ce qui est deja traite.
 '  - A l'arrivee d'un mail dans la boite de reception : export immediat.
-'  - Mail repondu : range tout de suite. Mail envoye, recu ou retire de la
-'    boite : nouveau passage complet, au plus toutes les 10 minutes.
+'  - Mail repondu : range tout de suite. Mail retire de la boite (archive,
+'    classe, supprime) : range tout de suite (RangerSortisDeLaBoite).
+'    Mail envoye, recu ou retire : nouveau passage complet, au plus toutes
+'    les 10 minutes.
 '  - Bouton "Rechercher dans Outlook" de l'Agent mail : le lien moncrm-agent:
 '    (lien-outlook.reg) lance une recherche Outlook invisible, dont la fin
 '    declenche LancerAgentMail (Application_AdvancedSearchComplete).
@@ -70,6 +72,7 @@ End Sub
 
 Private Sub mailsRecus_ItemRemove()
     On Error Resume Next
+    RangerSortisDeLaBoite                ' archive / classe : hors de MonCRM tout de suite
     RepasserSiBesoin
     AppliquerDrapeauxSiBesoin
 End Sub

@@ -247,21 +247,33 @@ serve(async (req) => {
 
     /* MODE « clients » : le client d'un devis / d'une commande AF… cité dans
        un mail INTERNE (accusé de réception envoyé par une assistante : le mail
-       vient d'ISOSIGN, le client n'est que dans la commande). Lecture seule,
-       par nom exact, `sale.order` seulement. Rend la SOCIÉTÉ (partenaire
-       commercial), jamais le contact. */
+       vient d'ISOSIGN, le client n'est que dans la commande) — ou le
+       FOURNISSEUR d'une commande d'achat P…. Lecture seule, par nom exact.
+       Rend la SOCIÉTÉ (partenaire commercial), jamais le contact. */
     if (entree?.mode === "clients") {
       const numeros = [...new Set((Array.isArray(entree?.numeros) ? entree.numeros : [])
-        .filter((n: unknown) => typeof n === "string" && /^AF\d{6}$/.test(n)))]
+        .filter((n: unknown) => typeof n === "string" && /^(AF\d{6}|P\d{5})$/.test(n)))]
         .slice(0, 50) as string[];
       const od = new Odoo();
       const clients: Record<string, unknown> = {};
+      const ventes = numeros.filter((n) => n.startsWith("AF"));
+      const achats = numeros.filter((n) => n.startsWith("P"));
       if (numeros.length) {
-        const champs = await champsDevis(od);
-        const commandes = await od.kw("sale.order", "search_read", [[["name", "in", numeros]]], {
-          fields: ["name", "partner_id", "state", "client_order_ref", ...(champs.chantier ? [champs.chantier] : [])],
-          limit: numeros.length,
-        }) as Ligne[];
+        const champs = ventes.length ? await champsDevis(od) : { chantier: null };
+        const commandes = [
+          ...(ventes.length
+            ? await od.kw("sale.order", "search_read", [[["name", "in", ventes]]], {
+              fields: ["name", "partner_id", "state", "client_order_ref", ...(champs.chantier ? [champs.chantier] : [])],
+              limit: ventes.length,
+            }) as Ligne[]
+            : []),
+          ...(achats.length
+            ? await od.kw("purchase.order", "search_read", [[["name", "in", achats]]], {
+              fields: ["name", "partner_id", "state", "partner_ref"],
+              limit: achats.length,
+            }) as Ligne[]
+            : []),
+        ];
         const contacts = [...new Set(commandes.map((c) => idDe(c.partner_id)).filter((v): v is number => !!v))];
         const lusContacts = contacts.length
           ? await od.kw("res.partner", "read", [contacts], { fields: ["commercial_partner_id"] }) as Ligne[]
@@ -283,7 +295,7 @@ serve(async (req) => {
             tva: s.vat || "",
             ref: s.ref || "",
             etat: String(c.state),
-            refClient: c.client_order_ref || undefined,
+            refClient: c.client_order_ref || c.partner_ref || undefined,
             chantier: (champs.chantier && c[champs.chantier]) || undefined,
           };
         }
