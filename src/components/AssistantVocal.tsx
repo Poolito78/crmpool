@@ -749,6 +749,7 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
 
     const demarrer = () => {
       if (!vivant || parleRef.current || recog) return;
+      trace('démarrage', navigator.userAgent);
       const r = new SR();
       r.lang = 'fr-FR';
       r.continuous = true;
@@ -781,7 +782,9 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
         setInterim(encours);
       };
       r.onerror = (e: SpeechRecognitionErrorEvent) => {
-        trace('erreur', e.error, e.message || '');
+        /* `aborted` sans que la page ait rien coupé : c'est le navigateur. Onglet
+           caché, fenêtre sans le focus ou autre onglet qui écoute — on le note. */
+        trace('erreur', e.error, e.message || '', { visible: document.visibilityState, focus: document.hasFocus() });
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') {
           toast.error(e.error === 'audio-capture' ? 'Aucun micro détecté' : 'Accès au micro refusé — autorisez-le dans le navigateur');
           vivant = false;
@@ -823,14 +826,17 @@ export default function AssistantVocal({ onArret, ouvrirAnalyse, pageAutorisee, 
 
     controle.current = {
       demarrer: () => { clearTimeout(relance); demarrer(); },
-      couper: () => { clearTimeout(relance); recog?.abort(); recog = null; },
+      couper: () => { trace('coupé le temps de parler'); clearTimeout(relance); recog?.abort(); recog = null; },
     };
     demarrer();
     return () => {
+      trace('assistant fermé');
       vivant = false;
       clearTimeout(relance);
       clearTimeout(sansMot);
-      recog?.abort();
+      const r = recog;
+      recog = null;
+      r?.abort();
       controle.current = null;
       window.speechSynthesis?.cancel();
     };
