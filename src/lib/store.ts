@@ -7,6 +7,7 @@ import { lireDosage, type DosageEpaisseur } from './dosageEpaisseur';
 import type { QteTeinte } from './optionsQuantite';
 import type { ChiffrageAnalyse } from './correctionsDevis';
 import { cederLaMain } from './prioriteLecture';
+import { poidsUnitaireFiche } from './transportGammes';
 import {
   lireCacheCatalogue, ecrireCacheCatalogue, lireDeltaCatalogue, appliquerDelta, curseurDe,
 } from './cacheCatalogue';
@@ -1314,6 +1315,18 @@ export function designationProduit(p: { description?: string; descriptionVariant
   }
 
   return ajouts.length ? `${variante} + ${ajouts.join(' + ')}` : variante;
+}
+
+/**
+ * Poids d'une unité de l'article pour le PORT, en kg : la fiche, sinon le
+ * conditionnement écrit dans sa désignation (« ISOMARK NEUTRE 25 KG »), sinon 0.
+ * Voir `poidsUnitaireFiche` (`transportGammes.ts`).
+ */
+export function poidsDeLaFiche(
+  p: { poids?: number; description?: string; descriptionVariante?: string } | null | undefined,
+): number {
+  if (!p) return 0;
+  return poidsUnitaireFiche(p.poids, [designationProduit(p), p.description]) ?? 0;
 }
 
 /**

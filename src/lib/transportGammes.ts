@@ -90,6 +90,26 @@ export function poidsDepuisLibelle(libelle: string): number | null {
   return null;
 }
 
+/**
+ * Poids d'UNE unité : la fiche d'abord, ses libellés ensuite.
+ *
+ * ⚠️ Les fiches recopiées d'Odoo n'ont souvent AUCUN poids : le port du
+ * DEV-2026-213 ne pesait que les pigments (22,5 kg) et partait en « SH DE 1
+ * A 25KG » pour 9 seaux de 25 kg de neutre ISOMARK — corrigé à la main en
+ * 101-700 kg (29/11). « ISOMARK NEUTRE 25 KG » le dit pourtant.
+ */
+export function poidsUnitaireFiche(
+  poids: number | null | undefined,
+  libelles: (string | null | undefined)[],
+): number | null {
+  if (poids && poids > 0) return poids;
+  for (const l of libelles) {
+    const lu = poidsDepuisLibelle(l || '');
+    if (lu !== null && lu > 0) return lu;
+  }
+  return null;
+}
+
 /** Un granulat ne compte pas dans le franco ISOFLOOR. */
 export function estGranulat(libelle: string): boolean {
   return /\bgranulat/i.test(String(libelle || ''));

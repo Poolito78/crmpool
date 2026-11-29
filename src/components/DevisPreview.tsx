@@ -1,6 +1,6 @@
 import { useState, useRef, Fragment, useEffect, useCallback, type CSSProperties } from 'react';
 import { valeursVisibles } from '@/lib/variantesCompo';
-import { type Devis, type Client, type Produit, type LigneDevis, couvertureM2, consoPourSurface, consoFiche, libelleSurface, uniteDeLigne, consoDeLigne, calculerTotalLigne, calculerTotalDevis, totalPourMemoire, formatMontant, formatDate } from '@/lib/store';
+import { type Devis, type Client, type Produit, type LigneDevis, poidsDeLaFiche, couvertureM2, consoPourSurface, consoFiche, libelleSurface, uniteDeLigne, consoDeLigne, calculerTotalLigne, calculerTotalDevis, totalPourMemoire, formatMontant, formatDate } from '@/lib/store';
 import { Printer, Pencil, Loader2, Send, FolderOpen, FileText, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -471,7 +471,7 @@ export default function DevisPreview({ devis, client, produits = [], onEdit, onO
 
   const poidsTotal = lignesEffectives.reduce((sum, l) => {
     const prod = l.produitId ? produits.find(p => p.id === l.produitId) : null;
-    return sum + (prod?.poids || 0) * l.quantite;
+    return sum + poidsDeLaFiche(prod) * l.quantite;
   }, 0);
 
   const accentMap: Record<string, string> = {

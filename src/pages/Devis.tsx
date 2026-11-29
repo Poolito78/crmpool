@@ -5,7 +5,7 @@ import SocieteDocumentDialog from '@/components/SocieteDocumentDialog';
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment, type ReactNode } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useCRM } from '@/lib/StoreContext';
-import { designationProduit, generateId, calculerTotalDevis, calculerTotalLigne, totalPourMemoire, calculerFraisPort, calculerFraisPortBareme, BAREMES_TRANSPORT, getStandardBareme, formatMontant, formatDate, formatDateISO, getPrixPourQuantite, forfaitCommandeLigne, couvertureM2, consoPourSurface, consoFiche, libelleSurface, uniteDeLigne, surfaceDeLigne, consoDeLigne, changerUniteDevis, type UniteSurface, useCrmActions, RAISON_ARCHIVE, TYPE_CRM_ACTION, STATUT_CRM_ACTION, type Devis as DevisType, type DevisOdooLie, type LigneDevis, type TransporteurType, type CommandeClient, type FactureClient, type Produit, type RaisonArchive, type ConcurrentProduit } from '@/lib/store';
+import { designationProduit, poidsDeLaFiche, generateId, calculerTotalDevis, calculerTotalLigne, totalPourMemoire, calculerFraisPort, calculerFraisPortBareme, BAREMES_TRANSPORT, getStandardBareme, formatMontant, formatDate, formatDateISO, getPrixPourQuantite, forfaitCommandeLigne, couvertureM2, consoPourSurface, consoFiche, libelleSurface, uniteDeLigne, surfaceDeLigne, consoDeLigne, changerUniteDevis, type UniteSurface, useCrmActions, RAISON_ARCHIVE, TYPE_CRM_ACTION, STATUT_CRM_ACTION, type Devis as DevisType, type DevisOdooLie, type LigneDevis, type TransporteurType, type CommandeClient, type FactureClient, type Produit, type RaisonArchive, type ConcurrentProduit } from '@/lib/store';
 import { Building2, MoveHorizontal, Plus, Search, Eye, EyeOff, Trash2, FileText, Pencil, Copy, ExternalLink, Download, User, Mail, ShoppingCart, ArrowUp, ArrowDown, Package, Bot, MessageSquare, StickyNote, Paperclip, Receipt, Undo2, FolderPlus, GripVertical, Layers, Send, TrendingUp, Zap, Archive, CalendarClock, RotateCcw, MapPin, LayoutList, Table2, BarChart3, Filter, ChevronUp, ChevronDown, ChevronRight, ChevronsUpDown, RefreshCw, X as XIcon, Settings, Check, Mic, MicOff, BellRing, Phone, HardHat, FilePlus } from 'lucide-react';
 import { demandeDepuisLigne, memoriserDemandeFiche, prendreLiaison, lierLigneAuProduit } from '@/lib/ficheDepuisLigne';
 import { genererScriptOdoo, promptOdooPartnerName, getOdooPartnerId, setOdooPartnerId, buildOdooPayload, envoyerVersOdoo, coutChantier, coutChantierLigne, coutChantierParGroupe, lignesResineConsommee, type OdooPayload } from '@/lib/odooSync';
@@ -3355,7 +3355,7 @@ export default function Devis() {
     const poidsTotal = lignes.reduce((acc, l) => {
       if (l.pourMemoire) return acc;
       const prod = l.produitId ? produitParId(produits, l.produitId) : null;
-      return acc + (prod?.poids || 0) * l.quantite;
+      return acc + poidsDeLaFiche(prod) * l.quantite;
     }, 0);
 
     if (transporteur !== 'standard' && BAREMES_TRANSPORT[transporteur]) {
@@ -6001,7 +6001,7 @@ ${dosage.source}` : ''}`}>
                 const poidsTotal = lignes.reduce((acc, l) => {
                   if (l.pourMemoire) return acc;
                   const prod = l.produitId ? produitParId(produits, l.produitId) : null;
-                  return acc + (prod?.poids || 0) * l.quantite;
+                  return acc + poidsDeLaFiche(prod) * l.quantite;
                 }, 0);
 
                 if (transporteur !== 'standard' && BAREMES_TRANSPORT[transporteur]) {
@@ -6058,7 +6058,7 @@ ${dosage.source}` : ''}`}>
               const poidsTotal = lignes.reduce((acc, l) => {
                 if (l.pourMemoire) return acc;
                 const prod = l.produitId ? produitParId(produits, l.produitId) : null;
-                return acc + (prod?.poids || 0) * l.quantite;
+                return acc + poidsDeLaFiche(prod) * l.quantite;
               }, 0);
               // Identique au comparatif : prixAchatLigne (override manuel) prioritaire, sinon palier ; pas de remise sur l'achat
               const totalAchat = lignes.reduce((acc, l) => {
@@ -6275,7 +6275,7 @@ ${dosage.source}` : ''}`}>
             const poidsCompa = lignes.reduce((acc, l) => {
               if (l.pourMemoire) return acc;
               const prod = l.produitId ? produitParId(produits, l.produitId) : null;
-              return acc + (prod?.poids || 0) * l.quantite;
+              return acc + poidsDeLaFiche(prod) * l.quantite;
             }, 0);
             const hasGranulatCompa = lignes.some(l => {
               const prod = l.produitId ? produitParId(produits, l.produitId) : null;

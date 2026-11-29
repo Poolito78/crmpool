@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   poidsDepuisLibelle, estGranulat, portIsomark, portIsofloor,
-  FRANCO_ISOMARK_H1, FRANCO_ISOFLOOR_KG, portGammes, modeExpeditionSH,
+  FRANCO_ISOMARK_H1, FRANCO_ISOFLOOR_KG, portGammes, modeExpeditionSH, poidsUnitaireFiche,
 } from './transportGammes';
 
 const ligne = (designation: string, quantite: number, montant: number) =>
@@ -169,5 +169,19 @@ describe('le mode d’expédition Odoo d’une tranche de poids', () => {
     expect(portIsomark(l, true).modeExpedition).toBeUndefined();          // forfait H2
     expect(portIsomark(l.map(x => ({ ...x, adr: true })), true).modeExpedition)
       .toBe('FRAIS DE PORT SH DE 26 A 100KG');                            // ADR : 75 kg
+  });
+});
+
+describe('poids d\'une fiche sans poids (DEV-2026-213, 29/11)', () => {
+  it('la fiche d\'abord, la désignation ensuite', () => {
+    expect(poidsUnitaireFiche(2.5, ['Pigment 25 kg'])).toBe(2.5);
+    expect(poidsUnitaireFiche(null, ['ISOMARK NEUTRE 25 KG (12 Seaux)'])).toBe(25);
+    expect(poidsUnitaireFiche(0, [undefined, 'ISOMARK NEUTRE 25 KG'])).toBe(25);
+    expect(poidsUnitaireFiche(undefined, ['Rouleau'])).toBeNull();
+  });
+  it('9 seaux de neutre + 9 pigments 2,5 kg = 247,5 kg → SH 101 à 700 kg', () => {
+    const poids = 9 * poidsUnitaireFiche(null, ['ISOMARK NEUTRE 25 KG'])! + 9 * poidsUnitaireFiche(2.5, [])!;
+    expect(poids).toBe(247.5);
+    expect(modeExpeditionSH(poids)).toBe('FRAIS DE PORT SH DE 101 A 700KG');
   });
 });

@@ -5,7 +5,7 @@
  */
 
 import type { Devis, Client, Produit, Contact, LigneDevis, UniteSurface } from './store';
-import { couvertureM2, consoFiche, libelleSurface, uniteDeLigne, surfaceDeLigne, consoDeLigne, calculerTotalLigne } from './store';
+import { poidsDeLaFiche, couvertureM2, consoFiche, libelleSurface, uniteDeLigne, surfaceDeLigne, consoDeLigne, calculerTotalLigne } from './store';
 import { produitParId } from '@/lib/indexProduits';
 import { estGamme, niveauGamme } from '@/lib/remiseGammes';
 import { noteEnTexte } from '@/lib/noteRiche';
@@ -229,7 +229,7 @@ function buildLignes(devis: Devis, produits: Produit[], avertissements?: string[
       const articles = devis.lignes.filter(l => (!l.type || l.type === 'ligne') && !l.pourMemoire);
       const estSH = articles.some(l => !!codeNegoce(produitParId(produits, l.produitId), l));
       if (estSH) {
-        const poids = articles.reduce((s, l) => s + (produitParId(produits, l.produitId)?.poids || 0) * (l.quantite || 0), 0);
+        const poids = articles.reduce((s, l) => s + poidsDeLaFiche(produitParId(produits, l.produitId)) * (l.quantite || 0), 0);
         portNom = modeExpeditionSH(poids);
       }
     }
