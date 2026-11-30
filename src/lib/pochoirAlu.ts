@@ -24,6 +24,8 @@
  * Vente (règle du 30/11/2026) : coût de revient = achat AFC + FT (+ maquette)
  * ; prix revendeur = coût de revient × 1,67 ; prix public = revendeur ÷
  * (1 − remise revendeur de la fiche, 30 %).
+ * Port (même règle) : 50 € d'achat en Île-de-France, 90 € ailleurs, revendu
+ * × 1,34 — en frais de port du devis, coût d'achat saisi (`portAchatManuel`).
  */
 import {
   designationProduit, forfaitAchatCommande, getPrixPourQuantite,
@@ -44,6 +46,22 @@ export const MAQUETTE_AFC = 50;
 export const COEF_REVENDEUR_POCHOIR = 1.67;
 /** Surface minimale facturée par AFC (MOQ). */
 export const MOQ_M2 = 1;
+
+/**
+ * Port d'une commande AFC, à l'ACHAT (règle du 30/11/2026) : 50 € en
+ * Île-de-France, 90 € ailleurs en France. Revendu × 1,34.
+ */
+export type ZonePort = 'idf' | 'france';
+export const PORT_AFC: Record<ZonePort, number> = { idf: 50, france: 90 };
+export const COEF_VENTE_PORT = 1.34;
+const DEPARTEMENTS_IDF = new Set(['75', '77', '78', '91', '92', '93', '94', '95']);
+
+/** Zone de port d'un code postal ; rien quand il n'est pas lisible. */
+export function zonePortDe(codePostal?: string | null): ZonePort | undefined {
+  const cp = (codePostal || '').replace(/\s+/g, '');
+  if (!/^\d{5}$/.test(cp)) return undefined;
+  return DEPARTEMENTS_IDF.has(cp.slice(0, 2)) ? 'idf' : 'france';
+}
 
 /** Les contraintes de découpe à rappeler sur chaque dessin. */
 export const CONTRAINTES_DECOUPE = [
@@ -287,6 +305,9 @@ export interface ChiffragePochoirs {
   /** Prix de vente de la maquette. */
   revendeurMaquette: number;
   publicMaquette: number;
+  /** Port : achat AFC selon la zone, vente × 1,34 (le même pour tous les clients). */
+  portAchat: number;
+  portVente: number;
   revendeurTotal: number;
   publicTotal: number;
 }
@@ -294,7 +315,7 @@ export interface ChiffragePochoirs {
 export function chiffrerPochoirs(
   saisis: PochoirSaisi[],
   tarif: TarifPochoir,
-  opts: { fondTournantMm?: number; maquette?: boolean } = {},
+  opts: { fondTournantMm?: number; maquette?: boolean; zonePort?: ZonePort | null } = {},
 ): ChiffragePochoirs {
   const pochoirs = saisis.map(p => calculerPochoir(p, opts.fondTournantMm ?? FOND_TOURNANT_MM));
   const m2Total = r2(pochoirs.reduce((s, p) => s + p.m2Ligne, 0));
@@ -311,12 +332,15 @@ export function chiffrerPochoirs(
   const publicPochoirs = r2(publicM2 * m2Facture);
   const revendeurMaquette = r2(maquette * COEF_REVENDEUR_POCHOIR);
   const publicMaquette = versPublic(revendeurMaquette);
+  const portAchat = opts.zonePort && m2Facture > 0 ? PORT_AFC[opts.zonePort] : 0;
+  const portVente = r2(portAchat * COEF_VENTE_PORT);
   return {
-    pochoirs, m2Total, m2Facture, achatM2, coutMatiere, ft, maquette, coutAfc,
+    pochoirs, m2Total, m2Facture, achatM2, coutMatiere, ft, maquette,
+    coutAfc: r2(coutAfc + portAchat),
     revendeurM2, publicM2, revendeurPochoirs, publicPochoirs,
-    revendeurMaquette, publicMaquette,
-    revendeurTotal: r2(revendeurPochoirs + revendeurMaquette),
-    publicTotal: r2(publicPochoirs + publicMaquette),
+    revendeurMaquette, publicMaquette, portAchat, portVente,
+    revendeurTotal: r2(revendeurPochoirs + revendeurMaquette + portVente),
+    publicTotal: r2(publicPochoirs + publicMaquette + portVente),
   };
 }
 

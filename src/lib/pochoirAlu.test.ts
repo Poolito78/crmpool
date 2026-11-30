@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculerPochoir, chiffrerPochoirs, coteConseillee, decouperPieces, lignesDevisPochoirs,
-  passeMessagerie, placerSurPlaques, tarifDepuisFiche,
+  passeMessagerie, placerSurPlaques, tarifDepuisFiche, zonePortDe,
 } from './pochoirAlu';
 import type { Produit } from './store';
 
@@ -107,6 +107,26 @@ describe('pochoir alu : chiffrage', () => {
     const [l] = lignesDevisPochoirs(c, FICHE, { id: 'cl2' } as never, id);
     expect(l.prixUnitaireHT).toBe(c.publicM2);
     expect(l.note).toContain('2 × A : motif 80 × 80 cm, hors-tout 100 × 100 cm');
+  });
+});
+
+describe('pochoir alu : port AFC', () => {
+  it('Île-de-France à 50 €, ailleurs 90 €, d\'après le code postal', () => {
+    expect(zonePortDe('92000')).toBe('idf');
+    expect(zonePortDe('77310')).toBe('idf');
+    expect(zonePortDe('71210')).toBe('france');
+    expect(zonePortDe('')).toBeUndefined();
+  });
+
+  it('revend le port × 1,34 et l\'ajoute au coût AFC', () => {
+    const s = [{ id: 'a', designation: 'A', largeur: 80, hauteur: 80, quantite: 2 }];
+    const idf = chiffrerPochoirs(s, TARIF, { zonePort: 'idf' });
+    expect(idf.portAchat).toBe(50);
+    expect(idf.portVente).toBe(67);
+    expect(idf.coutAfc).toBe(296.76);
+    const fr = chiffrerPochoirs(s, TARIF, { zonePort: 'france' });
+    expect(fr.portVente).toBe(120.6);
+    expect(chiffrerPochoirs(s, TARIF).portAchat).toBe(0);
   });
 });
 

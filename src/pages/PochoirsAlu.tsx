@@ -25,9 +25,9 @@ import { formatMontant, generateId, type Devis } from '@/lib/store';
 import { prochainNumeroDevis } from '@/lib/numeroDevis';
 import { chercherPochoirs } from '@/lib/pochoirsSurface';
 import {
-  CONTRAINTES_DECOUPE, COEF_REVENDEUR_POCHOIR, FOND_TOURNANT_MM, PLAQUE_CM, REF_POCHOIR_ALU,
-  chiffrerPochoirs, lignesDevisPochoirs, placerSurPlaques, tarifDepuisFiche,
-  type PochoirCalcule, type PochoirSaisi, type Plaque,
+  CONTRAINTES_DECOUPE, COEF_REVENDEUR_POCHOIR, COEF_VENTE_PORT, FOND_TOURNANT_MM, PLAQUE_CM, PORT_AFC, REF_POCHOIR_ALU,
+  chiffrerPochoirs, lignesDevisPochoirs, placerSurPlaques, tarifDepuisFiche, zonePortDe,
+  type PochoirCalcule, type PochoirSaisi, type Plaque, type ZonePort,
 } from '@/lib/pochoirAlu';
 
 const nf = (n: number, d = 2) => n.toLocaleString('fr-FR', { maximumFractionDigits: d });
@@ -125,6 +125,13 @@ export default function PochoirsAlu() {
   const [fondMm, setFondMm] = useState(String(FOND_TOURNANT_MM));
   const [maquette, setMaquette] = useState(false);
   const [recherche, setRecherche] = useState('');
+  /* Port : choisi à la main, sinon déduit du code postal de livraison du client. */
+  const [zoneChoisie, setZoneChoisie] = useState<ZonePort | 'sans' | null>(null);
+  const client = clients.find(c => c.id === clientId);
+  const cpLivraison = client?.adressesLivraison?.find(a => a.parDefaut)?.codePostal || client?.codePostal;
+  const zoneAuto = zonePortDe(cpLivraison);
+  const zone: ZonePort | 'sans' | undefined = zoneChoisie ?? zoneAuto;
+  const zonePort = zone && zone !== 'sans' ? zone : null;
 
   const fiche = useMemo(
     () => produits.find(p => (p.reference || '').trim().toUpperCase() === REF_POCHOIR_ALU),
@@ -132,8 +139,8 @@ export default function PochoirsAlu() {
   );
   const fondTournantMm = Math.max(num(fondMm), 0);
   const chiffrage = useMemo(
-    () => (fiche ? chiffrerPochoirs(pochoirs, tarifDepuisFiche(fiche, produits), { fondTournantMm, maquette }) : null),
-    [fiche, produits, pochoirs, fondTournantMm, maquette],
+    () => (fiche ? chiffrerPochoirs(pochoirs, tarifDepuisFiche(fiche, produits), { fondTournantMm, maquette, zonePort }) : null),
+    [fiche, produits, pochoirs, fondTournantMm, maquette, zonePort],
   );
   const plaques = useMemo(() => (chiffrage ? placerSurPlaques(chiffrage.pochoirs) : []), [chiffrage]);
   const couleurs = useMemo(() => new Map(pochoirs.map((p, i) => [p.id, TEINTES[i % TEINTES.length]])), [pochoirs]);
@@ -156,8 +163,7 @@ export default function PochoirsAlu() {
     if (!fiche || !chiffrage) return;
     if (!(chiffrage.m2Facture > 0)) { toast.error('Saisissez au moins un pochoir avec ses cotes et sa quantité.'); return; }
     if (!clientId) { toast.error('Choisissez le client du devis.'); return; }
-    const client = clients.find(c => c.id === clientId) ?? null;
-    const lignes = lignesDevisPochoirs(chiffrage, fiche, client, generateId, fondTournantMm);
+    const lignes = lignesDevisPochoirs(chiffrage, fiche, client ?? null, generateId, fondTournantMm);
     const aujourdhui = new Date();
     const validite = new Date(aujourdhui);
     validite.setDate(validite.getDate() + 30);
@@ -170,6 +176,12 @@ export default function PochoirsAlu() {
       dateValidite: validite.toISOString().split('T')[0],
       statut: 'brouillon',
       lignes,
+      /* Port AFC revendu × 1,34, son coût d'achat saisi : le port automatique
+         du devis (barèmes transporteurs) ne s'applique pas ici. */
+      fraisPortHT: chiffrage.portVente,
+      fraisPortTVA: 20,
+      fraisPortAuto: false,
+      ...(chiffrage.portAchat > 0 ? { portAchatManuel: chiffrage.portAchat } : {}),
     };
     updateDevis(prev => [nouveau, ...prev]);
     const alertes = chiffrage.pochoirs.reduce((s, p) => s + p.alertes.length, 0);
@@ -272,6 +284,21 @@ export default function PochoirsAlu() {
               <Checkbox checked={maquette} onCheckedChange={v => setMaquette(v === true)} />
               Maquette nécessaire (forfait AFC par dossier)
             </label>
+            <div className="flex flex-wrap items-center gap-1.5 text-sm">
+              Port
+              {([['idf', `Île-de-France (${PORT_AFC.idf} €)`], ['france', `France (${PORT_AFC.france} €)`], ['sans', 'Sans port']] as const).map(([z, libelle]) => (
+                <Button key={z} type="button" size="sm" variant={zone === z ? 'default' : 'outline'} className="h-7 text-xs"
+                        onClick={() => setZoneChoisie(z)}>
+                  {libelle}
+                </Button>
+              ))}
+              {zoneChoisie !== null && zoneAuto && zoneChoisie !== zoneAuto && (
+                <button type="button" className="text-xs text-muted-foreground hover:underline" onClick={() => setZoneChoisie(null)}>
+                  ↺ selon le client
+                </button>
+              )}
+              {!zone && <span className="text-xs text-amber-700 dark:text-amber-300">à choisir (code postal du client inconnu)</span>}
+            </div>
           </div>
           <ul className="text-xs text-muted-foreground list-disc pl-5">
             {CONTRAINTES_DECOUPE.map(c => <li key={c}>{c}</li>)}
@@ -339,7 +366,8 @@ export default function PochoirsAlu() {
                   <Ligne libelle={`${nf(chiffrage.m2Facture)} m² × ${formatMontant(chiffrage.achatM2)} (palier)`} montant={chiffrage.coutMatiere} />
                   <Ligne libelle="Frais techniques par commande" montant={chiffrage.ft} />
                   {chiffrage.maquette > 0 && <Ligne libelle="Maquette par dossier" montant={chiffrage.maquette} />}
-                  <Ligne libelle="Total AFC HT (hors transport)" montant={chiffrage.coutAfc} fort />
+                  {chiffrage.portAchat > 0 && <Ligne libelle={`Port ${zonePort === 'idf' ? 'Île-de-France' : 'France'}`} montant={chiffrage.portAchat} />}
+                  <Ligne libelle={chiffrage.portAchat > 0 ? 'Total AFC HT, port compris' : 'Total AFC HT (sans port)'} montant={chiffrage.coutAfc} fort />
                   <div className="text-xs text-muted-foreground">
                     Coût de revient au m² : {formatMontant((chiffrage.coutMatiere + chiffrage.ft) / chiffrage.m2Facture)}
                   </div>
@@ -354,10 +382,13 @@ export default function PochoirsAlu() {
                     + maquette : {formatMontant(chiffrage.revendeurMaquette)} revendeur, {formatMontant(chiffrage.publicMaquette)} public
                   </div>
                 )}
+                {chiffrage.portVente > 0 && (
+                  <div className="text-xs text-muted-foreground">+ frais de port : {formatMontant(chiffrage.portVente)}</div>
+                )}
                 <Ligne libelle="Total revendeur" montant={chiffrage.revendeurTotal} fort />
                 <Ligne libelle="Total public" montant={chiffrage.publicTotal} fort />
                 <div className="text-xs text-muted-foreground">
-                  Revendeur = coût de revient × {nf(COEF_REVENDEUR_POCHOIR)} ; public = revendeur ÷ 0,7. Hors transport.
+                  Revendeur = coût de revient × {nf(COEF_REVENDEUR_POCHOIR)} ; public = revendeur ÷ 0,7 ; port = achat × {nf(COEF_VENTE_PORT)}.
                 </div>
               </div>
             </div>
