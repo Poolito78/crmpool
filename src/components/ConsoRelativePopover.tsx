@@ -120,6 +120,8 @@ function Contenu({ ligne, lignes, produits, surfaceGlobaleM2, uniteSurface, lign
 
 export default function ConsoRelativePopover(props: Props) {
   const actif = !!props.ligne.consoRelative;
+  const coef = props.ligne.consoRelative?.mode === 'coef';
+  const libelleCourt = actif ? libelleDosage(props.ligne.consoRelative!).replace(/\s+/g, '') : '';
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -127,8 +129,12 @@ export default function ConsoRelativePopover(props: Props) {
           title={actif
             ? `Conso dosée : ${libelleDosage(props.ligne.consoRelative!)} le poids d'autres lignes — cliquer pour régler`
             : 'Doser la conso en % du poids d\'autres lignes (pigment à 10 % de la résine…)'}
-          className={`h-8 w-5 shrink-0 rounded flex items-center justify-center hover:bg-muted ${actif ? 'text-primary bg-primary/10' : 'text-muted-foreground'}`}>
-          <Percent className="w-3.5 h-3.5" />
+          className={actif
+            ? `h-8 min-w-5 max-w-12 shrink-0 rounded px-0.5 flex items-center justify-center text-[10px] font-semibold leading-none whitespace-nowrap tabular-nums ${coef ? 'text-amber-700 bg-amber-500/15 dark:text-amber-300' : 'text-primary bg-primary/10'} hover:brightness-95`
+            : 'h-8 w-5 shrink-0 rounded flex items-center justify-center hover:bg-muted text-muted-foreground'}>
+          {/* Dosage actif : sa VALEUR s'affiche (« ×2 », « 10% ») — un coefficient
+              ne se confond plus avec un pourcentage sans rouvrir la fenêtre. */}
+          {actif ? libelleCourt : <Percent className="w-3.5 h-3.5" />}
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96">
