@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 
-import { ligneCorrespond, lignesDepuisAnalyse } from './gedFournisseur';
+import { ligneCorrespond, lignesDepuisAnalyse, uniteValable } from './gedFournisseur';
 
 describe('ligneCorrespond — recherche d’un produit dans les lignes', () => {
   const l = { reference: 'FLOWFAST31920', description: 'FLOWFAST 319 Unpigmented 20 kg' };
@@ -25,6 +25,14 @@ describe('ligneCorrespond — recherche d’un produit dans les lignes', () => {
 
   it('une recherche vide ne trouve rien', () => {
     expect(ligneCorrespond(l, '   ')).toBe(false);
+  });
+});
+
+describe('uniteValable', () => {
+  it('garde les unités, écarte un code article', () => {
+    for (const u of ['U', 'KG', 'BID', 'FUT', 'ml', 'm2', 'm²', 'VAL']) expect(uniteValable(u)).toBe(true);
+    expect(uniteValable('A1APL603165')).toBe(false);
+    expect(uniteValable('NS000602842')).toBe(false);
   });
 });
 

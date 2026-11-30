@@ -8,7 +8,7 @@ import type { Fournisseur } from '@/lib/store';
 import {
   GENRES_A_LIGNES, GENRES_DOC_FOURNISSEUR, LIBELLE_GENRE_FOURNISSEUR, ajouterDocumentFournisseur, annoterDocumentFournisseur,
   enregistrerLignesDocumentFournisseur, formatTaille, ligneCorrespond, lienDocumentFournisseur, reclasserDocumentsFournisseur,
-  supprimerDocumentFournisseur, texteRecherche, useDocumentsFournisseur,
+  supprimerDocumentFournisseur, texteRecherche, uniteValable, useDocumentsFournisseur,
   type DocumentFournisseur, type GenreDocFournisseur, type LigneDocFournisseur,
 } from '@/lib/gedFournisseur';
 
@@ -40,6 +40,8 @@ export function DocumentsFournisseurPanel({ fournisseurId, onChange }: PanelProp
   const [recherche, setRecherche] = useState('');
   // Lecture après coup des lignes des documents rangés avant (progression).
   const [lecture, setLecture] = useState<{ fait: number; total: number } | null>(null);
+  // Dernière erreur de lecture par document, affichée sous lui.
+  const [erreursLecture, setErreursLecture] = useState<Record<string, string>>({});
 
   const duGenre = useMemo(
     () => (filtre === 'tous' ? documents : documents.filter(d => d.genre === filtre)),
@@ -81,24 +83,44 @@ export function DocumentsFournisseurPanel({ fournisseurId, onChange }: PanelProp
     const { lireLignesDocumentFournisseur } = await import('@/lib/lireLignesDocumentFournisseur');
     setLecture({ fait: 0, total: docs.length });
     let ok = 0;
+    const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
     for (let i = 0; i < docs.length; i++) {
       const d = docs[i];
-      try {
-        const lu = await lireLignesDocumentFournisseur(d);
-        // L'en-tête lu ne complète que ce qui manque : une saisie n'est jamais remplacée.
-        await enregistrerLignesDocumentFournisseur(d.id, lu.lignes, {
-          numero: d.numero ? undefined : lu.numero,
-          dateDocument: d.dateDocument ? undefined : lu.dateDocument,
-          montantHT: d.montantHT != null ? undefined : lu.montantHT,
-        });
-        ok++;
-      } catch (err) {
-        toast.error(`${d.fichierNom} : ${err instanceof Error ? err.message : 'lecture impossible'}`);
+      /* Neuf lectures enchaînées saturaient le quota IA (Groq, puis Gemini) :
+         5 .msg sur 9 échouaient le 30/11. Une pause entre deux documents, et
+         un second essai 20 s plus tard sur un échec. */
+      if (i > 0) await pause(3000);
+      let derniere = '';
+      for (let essai = 0; essai < 2; essai++) {
+        if (essai > 0) await pause(20000);
+        try {
+          const lu = await lireLignesDocumentFournisseur(d);
+          // L'en-tête lu ne complète que ce qui manque : une saisie n'est jamais remplacée.
+          await enregistrerLignesDocumentFournisseur(d.id, lu.lignes, {
+            numero: d.numero ? undefined : lu.numero,
+            dateDocument: d.dateDocument ? undefined : lu.dateDocument,
+            montantHT: d.montantHT != null ? undefined : lu.montantHT,
+          });
+          derniere = '';
+          ok++;
+          break;
+        } catch (err) {
+          derniere = err instanceof Error ? err.message : 'lecture impossible';
+          console.warn(`[lecture lignes] ${d.fichierNom} (essai ${essai + 1}) :`, err);
+        }
       }
+      // L'erreur reste affichée sous le document : une notification passe trop vite.
+      setErreursLecture(prev => {
+        const e = { ...prev };
+        if (derniere) e[d.id] = derniere; else delete e[d.id];
+        return e;
+      });
       setLecture({ fait: i + 1, total: docs.length });
     }
     setLecture(null);
+    const rates = docs.length - ok;
     if (ok > 0) toast.success(`Lignes lues sur ${ok} document${ok > 1 ? 's' : ''}`);
+    if (rates > 0) toast.error(`${rates} document${rates > 1 ? 's' : ''} non lu${rates > 1 ? 's' : ''} : la raison est affichée sous chacun.`);
   }
   // Un document supprimé entre-temps ne compte plus dans la sélection.
   const coches = documents.filter(d => selection.has(d.id));
@@ -239,8 +261,21 @@ export function DocumentsFournisseurPanel({ fournisseurId, onChange }: PanelProp
               <p className="px-1 text-xs font-semibold text-primary">
                 {prixTrouves.length > 0
                   ? `${prixTrouves.length} prix trouvé${prixTrouves.length > 1 ? 's' : ''} — du plus récent au plus ancien`
-                  : 'Aucune ligne de document ne contient ce produit.'}
+                  : aLire.length > 0
+                    ? 'Aucune ligne trouvée dans les documents déjà lus.'
+                    : 'Aucune ligne de document ne contient ce produit.'}
               </p>
+              {/* Sans lignes lues, la recherche est aveugle : on le dit là où l'on cherche. */}
+              {aLire.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 px-1 text-xs text-muted-foreground">
+                  <span className="flex-1 min-w-[12rem]">
+                    {aLire.length} document{aLire.length > 1 ? 's' : ''} ({aLire.slice(0, 3).map(d => d.numero || d.fichierNom).join(', ')}{aLire.length > 3 ? '…' : ''}) {aLire.length > 1 ? "n'ont" : "n'a"} pas encore été lu{aLire.length > 1 ? 's' : ''}.
+                  </span>
+                  <Button size="sm" className="h-7 text-xs" disabled={!!lecture} onClick={() => void lireLignes(aLire)}>
+                    {lecture ? <><Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />{lecture.fait}/{lecture.total}</> : 'Lire les lignes maintenant'}
+                  </Button>
+                </div>
+              )}
               {prixTrouves.map(({ doc, ligne }, i) => (
                 <button key={`${doc.id}-${i}`} onClick={() => void ouvrir(doc)} title="Ouvrir le document"
                   className="w-full text-left flex items-start gap-3 rounded-md bg-background border border-border px-2.5 py-1.5 hover:border-primary">
@@ -252,7 +287,7 @@ export function DocumentsFournisseurPanel({ fournisseurId, onChange }: PanelProp
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {dateFr(dateDuDocument(doc))} · {LIBELLE_GENRE_FOURNISSEUR[doc.genre]}{doc.numero ? ` n° ${doc.numero}` : ''}
-                      {ligne.quantite != null ? ` · qté ${ligne.quantite.toLocaleString('fr-FR')}${ligne.unite ? ` ${ligne.unite}` : ''}` : ''}
+                      {ligne.quantite != null ? ` · qté ${ligne.quantite.toLocaleString('fr-FR')}${ligne.unite && uniteValable(ligne.unite) ? ` ${ligne.unite}` : ''}` : ''}
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
@@ -305,6 +340,9 @@ export function DocumentsFournisseurPanel({ fournisseurId, onChange }: PanelProp
                   {d.lignes && d.lignes.length > 0 ? ` · ${d.lignes.length} ligne${d.lignes.length > 1 ? 's' : ''}` : ''}
                   {` · ${formatTaille(d.fichierTaille)}`}
                 </p>
+                {erreursLecture[d.id] && (
+                  <p className="text-xs text-destructive break-words">Lignes non lues : {erreursLecture[d.id]}</p>
+                )}
               </div>
               <button onClick={() => setAnnote({ id: d.id, texte: d.annotation })} className="p-1.5 rounded-md hover:bg-muted text-muted-foreground" title={d.annotation ? "Modifier l'annotation" : 'Ajouter une annotation'}><Pencil className="w-4 h-4" /></button>
               <button onClick={() => ouvrir(d)} className="p-1.5 rounded-md hover:bg-muted" title="Ouvrir / télécharger"><Download className="w-4 h-4" /></button>

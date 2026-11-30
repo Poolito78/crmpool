@@ -70,6 +70,15 @@ export interface LigneDocFournisseur {
 /** Genres dont les lignes portent des prix d'achat : ce sont eux qu'on fait lire. */
 export const GENRES_A_LIGNES: GenreDocFournisseur[] = ['devis', 'commande', 'bon_livraison', 'facture'];
 
+/**
+ * Une unité, pas un code : sur le devis Tremco 20172594 l'IA rangeait le code
+ * article « A1APL603165 » dans l'unité. Lettres seules (U, KG, BID, FUT, ml),
+ * au plus un 2/3 final (m2, m3). Fonction PURE.
+ */
+export function uniteValable(u: string): boolean {
+  return /^[a-zA-Zµ²³]{1,6}[23]?$/.test(u.replace(/[.\s]/g, ''));
+}
+
 /** Lignes de l'analyse réduites à ce que la recherche affiche (sans les lignes vides). */
 export function lignesDepuisAnalyse(lignes: LigneAnalysee[] | undefined): LigneDocFournisseur[] {
   return (lignes ?? [])
@@ -78,7 +87,7 @@ export function lignesDepuisAnalyse(lignes: LigneAnalysee[] | undefined): LigneD
       reference: (l.reference ?? '').trim(),
       description: (l.description ?? '').trim(),
       ...(l.quantite != null && Number.isFinite(l.quantite) ? { quantite: l.quantite } : {}),
-      ...(l.unite ? { unite: l.unite } : {}),
+      ...(l.unite && uniteValable(l.unite) ? { unite: l.unite.trim() } : {}),
       ...(l.prixUnitaireHT != null ? { prixUnitaireHT: l.prixUnitaireHT } : {}),
       ...(l.prixConseille != null ? { prixConseille: l.prixConseille } : {}),
       ...(l.remise ? { remise: l.remise } : {}),
