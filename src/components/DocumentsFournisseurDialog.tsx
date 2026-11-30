@@ -1,5 +1,7 @@
-import { useMemo, useRef, useState } from 'react';
-import { Download, FileText, Loader2, Pencil, ScanText, Search, Trash2, Upload, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { CheckCircle2, Download, FileText, Loader2, Pencil, ScanText, Search, Trash2, Upload, X } from 'lucide-react';
+import { lireDevisDuFournisseur, type DevisFournisseur } from '@/lib/devisFournisseur';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -17,6 +19,18 @@ const euros = (n: number) => n.toLocaleString('fr-FR', { style: 'currency', curr
 const dateDuDocument = (d: DocumentFournisseur) => d.dateDocument || d.createdAt.slice(0, 10);
 const dateFr = (iso: string) => new Date(iso).toLocaleDateString('fr-FR');
 
+/** Un prix trouvé : ligne d'un devis validé (Devis Fournisseurs) ou lue sur un document rangé. */
+interface PrixTrouve {
+  cle: string;
+  ligne: LigneDocFournisseur;
+  /** Le document rangé d'où vient le prix (absent : devis validé sans pièce rangée ici). */
+  doc?: DocumentFournisseur;
+  /** Ligne relue et validée dans Devis Fournisseurs — sinon lecture IA du document. */
+  valide: boolean;
+  date: string;
+  libelle: string;
+}
+
 /** Les documents rangés sur la fiche d'un fournisseur (mini-GED). */
 interface PanelProps {
   fournisseurId: string;
@@ -26,6 +40,7 @@ interface PanelProps {
 
 export function DocumentsFournisseurPanel({ fournisseurId, onChange }: PanelProps) {
   const { documents, chargement, erreur, recharger } = useDocumentsFournisseur(fournisseurId);
+  const navigate = useNavigate();
   const [filtre, setFiltre] = useState<GenreDocFournisseur | 'tous'>('tous');
   const [genreAjout, setGenreAjout] = useState<GenreDocFournisseur>('autre');
   const [envoi, setEnvoi] = useState(false);
@@ -49,23 +64,94 @@ export function DocumentsFournisseurPanel({ fournisseurId, onChange }: PanelProp
   );
   const cherche = recherche.trim().length > 0;
 
-  /* Chaque ligne d'article qui répond, avec son document : la plus récente en
-     tête — c'est le dernier prix payé ou proposé qu'on veut voir d'abord. */
+  /* Devis enregistrés dans Devis Fournisseurs pour ce fournisseur : leurs
+     lignes ont été relues, elles font foi. Lus à l'ouverture, en silence —
+     un échec laisse la recherche sur les seuls documents. */
+  const [devisValides, setDevisValides] = useState<DevisFournisseur[]>([]);
+  useEffect(() => {
+    let actif = true;
+    lireDevisDuFournisseur(fournisseurId)
+      .then(d => { if (actif) setDevisValides(d); })
+      .catch(err => console.warn('[documents fournisseur] devis validés non lus :', err));
+    return () => { actif = false; };
+  }, [fournisseurId]);
+
+  /* Le devis validé qui correspond à un document rangé : même n°, ou même
+     fichier d'origine. Ses lignes remplacent la lecture IA du document. */
+  const valideDuDocument = useMemo(() => {
+    const parCle = new Map<string, DevisFournisseur>();
+    for (const dv of devisValides) {
+      if (dv.numero) parCle.set(`n:${dv.numero.trim().toLowerCase()}`, dv);
+      if (dv.sourceFichier) parCle.set(`f:${dv.sourceFichier.trim().toLowerCase()}`, dv);
+    }
+    const res = new Map<string, DevisFournisseur>();
+    for (const d of documents) {
+      const dv = (d.numero && parCle.get(`n:${d.numero.trim().toLowerCase()}`))
+        || parCle.get(`f:${d.fichierNom.trim().toLowerCase()}`);
+      if (dv) res.set(d.id, dv);
+    }
+    return res;
+  }, [devisValides, documents]);
+
+  /* Chaque ligne d'article qui répond : la plus récente en tête — c'est le
+     dernier prix payé ou proposé qu'on veut voir d'abord. Un même devis rangé
+     deux fois (20172594) ou présent dans les deux sources ne compte qu'une fois. */
   const prixTrouves = useMemo(() => {
     if (!cherche) return [];
-    const res: { doc: DocumentFournisseur; ligne: LigneDocFournisseur }[] = [];
-    for (const doc of duGenre) for (const ligne of doc.lignes ?? []) {
-      if (ligneCorrespond(ligne, recherche)) res.push({ doc, ligne });
+    const res: PrixTrouve[] = [];
+    const devisVus = new Set<string>();
+    const depuisValide = (dv: DevisFournisseur, doc?: DocumentFournisseur) => {
+      if (devisVus.has(dv.id)) return;
+      devisVus.add(dv.id);
+      for (const l of dv.lignes) {
+        const ligne: LigneDocFournisseur = {
+          reference: l.reference ?? '', description: l.designation ?? '',
+          quantite: l.quantite, unite: l.unite, prixUnitaireHT: l.prixAchat,
+        };
+        if (ligneCorrespond(ligne, recherche)) {
+          res.push({
+            cle: `v-${l.id}`, ligne, doc, valide: true,
+            date: dv.dateDocument || (doc ? dateDuDocument(doc) : dv.createdAt.slice(0, 10)),
+            libelle: `Devis${dv.numero ? ` n° ${dv.numero}` : ''}`,
+          });
+        }
+      }
+    };
+    const docsVus = new Set<string>();
+    for (const doc of duGenre) {
+      const dv = valideDuDocument.get(doc.id);
+      if (dv) { depuisValide(dv, doc); continue; }
+      // Même fichier rangé deux fois : une seule lecture compte.
+      const cleDoc = `${doc.numero || doc.fichierNom}|${doc.fichierTaille}`;
+      if (docsVus.has(cleDoc)) continue;
+      docsVus.add(cleDoc);
+      (doc.lignes ?? []).forEach((ligne, i) => {
+        if (ligneCorrespond(ligne, recherche)) {
+          res.push({
+            cle: `d-${doc.id}-${i}`, ligne, doc, valide: false, date: dateDuDocument(doc),
+            libelle: `${LIBELLE_GENRE_FOURNISSEUR[doc.genre]}${doc.numero ? ` n° ${doc.numero}` : ''}`,
+          });
+        }
+      });
     }
-    return res.sort((a, b) => dateDuDocument(b.doc).localeCompare(dateDuDocument(a.doc)));
-  }, [duGenre, recherche, cherche]);
+    // Les devis validés sans document rangé ici (filtre « Tous » ou « Devis » seulement).
+    if (filtre === 'tous' || filtre === 'devis') for (const dv of devisValides) depuisValide(dv);
+    /* Un tarif reçu par mail ET saisi dans Devis Fournisseurs sans n° (Tremco
+       du 02/11) se retrouve deux fois : même date, même prix → la ligne
+       validée reste, la lecture IA s'efface. */
+    const cleVue = (p: PrixTrouve) => `${p.date}|${p.ligne.prixUnitaireHT?.toFixed(2) ?? '-'}`;
+    const valides = new Set(res.filter(p => p.valide && p.ligne.prixUnitaireHT != null).map(cleVue));
+    return res
+      .filter(p => p.valide || !valides.has(cleVue(p)))
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [duGenre, recherche, cherche, valideDuDocument, devisValides, filtre]);
 
   /* Les documents gardés par la recherche : une ligne qui répond, ou le nom,
      le numéro, l'annotation (« tarifs FLOWFAST 2027 »). */
   const visibles = useMemo(() => {
     if (!cherche) return duGenre;
     const mots = texteRecherche(recherche).trim().split(' ').filter(Boolean);
-    const avecLigne = new Set(prixTrouves.map(p => p.doc.id));
+    const avecLigne = new Set(prixTrouves.flatMap(p => (p.doc ? [p.doc.id] : [])));
     const repond = (d: DocumentFournisseur) => {
       const cible = texteRecherche(`${d.fichierNom} ${d.numero} ${d.annotation} ${d.libelle}`);
       return mots.every(m => cible.includes(m));
@@ -75,8 +161,9 @@ export function DocumentsFournisseurPanel({ fournisseurId, onChange }: PanelProp
       .sort((a, b) => dateDuDocument(b).localeCompare(dateDuDocument(a)));
   }, [duGenre, recherche, cherche, prixTrouves]);
 
-  // Documents à prix (devis, commande, BL, facture) dont les lignes n'ont jamais été lues.
-  const aLire = documents.filter(d => d.lignes === null && GENRES_A_LIGNES.includes(d.genre));
+  /* Documents à prix (devis, commande, BL, facture) dont les lignes n'ont
+     jamais été lues — sauf ceux qu'un devis validé couvre déjà. */
+  const aLire = documents.filter(d => d.lignes === null && GENRES_A_LIGNES.includes(d.genre) && !valideDuDocument.has(d.id));
 
   async function lireLignes(docs: DocumentFournisseur[]) {
     if (docs.length === 0 || lecture) return;
@@ -276,8 +363,10 @@ export function DocumentsFournisseurPanel({ fournisseurId, onChange }: PanelProp
                   </Button>
                 </div>
               )}
-              {prixTrouves.map(({ doc, ligne }, i) => (
-                <button key={`${doc.id}-${i}`} onClick={() => void ouvrir(doc)} title="Ouvrir le document"
+              {prixTrouves.map(({ cle, doc, ligne, valide, date, libelle }) => (
+                <button key={cle}
+                  onClick={() => { if (doc) void ouvrir(doc); else navigate('/devis-fournisseurs'); }}
+                  title={doc ? 'Ouvrir le document' : 'Voir dans Devis Fournisseurs'}
                   className="w-full text-left flex items-start gap-3 rounded-md bg-background border border-border px-2.5 py-1.5 hover:border-primary">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium leading-snug">
@@ -286,7 +375,7 @@ export function DocumentsFournisseurPanel({ fournisseurId, onChange }: PanelProp
                         ? <span className="text-muted-foreground font-normal"> · {ligne.reference}</span> : null}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {dateFr(dateDuDocument(doc))} · {LIBELLE_GENRE_FOURNISSEUR[doc.genre]}{doc.numero ? ` n° ${doc.numero}` : ''}
+                      {dateFr(date)} · {libelle}
                       {ligne.quantite != null ? ` · qté ${ligne.quantite.toLocaleString('fr-FR')}${ligne.unite && uniteValable(ligne.unite) ? ` ${ligne.unite}` : ''}` : ''}
                     </p>
                   </div>
@@ -299,6 +388,11 @@ export function DocumentsFournisseurPanel({ fournisseurId, onChange }: PanelProp
                         brut {euros(ligne.prixConseille)}{ligne.remise ? ` · −${ligne.remise.toLocaleString('fr-FR')} %` : ''}
                       </p>
                     )}
+                    {valide
+                      ? <p className="text-[11px] text-success inline-flex items-center gap-0.5" title="Ligne relue dans Devis Fournisseurs">
+                          <CheckCircle2 className="w-3 h-3" />validé
+                        </p>
+                      : <p className="text-[11px] text-muted-foreground" title="Lu par l'IA sur le document, non relu">lu par l'IA</p>}
                   </div>
                 </button>
               ))}

@@ -50,9 +50,10 @@ export async function lireLignesDocumentFournisseur(d: DocumentFournisseur): Pro
   let texte = '';
   const pdfs: { name: string; buffer: ArrayBuffer }[] = [];
 
-  if (estPdf(nom, file.type)) {
-    pdfs.push({ name: file.name, buffer: await file.arrayBuffer() });
-  } else if (nom.endsWith('.eml')) {
+  /* L'EXTENSION décide avant le type MIME : un .msg rangé sans type revenait
+     du stockage étiqueté « application/pdf » (défaut du téléchargement), et
+     partait chez pdf.js — « Invalid PDF structure » sur 5 tarifs Tremco. */
+  if (nom.endsWith('.eml')) {
     const { parseEml } = await import('./parseEml');
     const eml = await parseEml(file);
     texte = eml.texte;
@@ -73,6 +74,8 @@ export async function lireLignesDocumentFournisseur(d: DocumentFournisseur): Pro
   } else if (estExcel(nom)) {
     const { parseExcel } = await import('./parseExcel');
     texte = (await parseExcel(file)).texte;
+  } else if (estPdf(nom, file.type)) {
+    pdfs.push({ name: file.name, buffer: await file.arrayBuffer() });
   } else {
     throw new Error(`${file.name} : format non lu (PDF, .msg, .eml ou Excel).`);
   }

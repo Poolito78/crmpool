@@ -320,5 +320,17 @@ export async function listerDocumentsFournisseur(): Promise<DocumentFournisseur[
 export async function telechargerDocumentFournisseur(d: DocumentFournisseur): Promise<File> {
   const { data, error } = await supabase.storage.from(BUCKET).download(d.fichierPath);
   if (error || !data) throw new Error(error?.message ?? 'Téléchargement impossible');
-  return new File([data], d.fichierNom, { type: d.fichierMime || 'application/pdf' });
+  /* Sans type enregistré (un .msg glissé depuis Outlook n'en a pas), le type
+     se déduit de l'extension : « application/pdf » par défaut faisait passer
+     un courriel pour un PDF. */
+  return new File([data], d.fichierNom, { type: d.fichierMime || mimeDepuisNom(d.fichierNom) });
+}
+
+function mimeDepuisNom(nom: string): string {
+  const ext = nom.toLowerCase().split('.').pop() ?? '';
+  return ({
+    pdf: 'application/pdf', msg: 'application/vnd.ms-outlook', eml: 'message/rfc822',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel',
+    csv: 'text/csv',
+  } as Record<string, string>)[ext] ?? 'application/octet-stream';
 }

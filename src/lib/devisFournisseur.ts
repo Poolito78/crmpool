@@ -295,3 +295,29 @@ export function useDevisFournisseur() {
     supprimer, changerStatut,
   };
 }
+
+/**
+ * Les devis enregistrés d'UN fournisseur, avec leurs lignes — pour la
+ * recherche « prix à date » de l'onglet Documents de sa fiche. Ces lignes ont
+ * été relues et validées dans Devis Fournisseurs : elles passent avant la
+ * lecture IA du même document (devis Tremco 20172594 : 28,28 € validé, là où
+ * la relecture lisait le montant de ligne 141,40 €).
+ */
+export async function lireDevisDuFournisseur(fournisseurId: string): Promise<DevisFournisseur[]> {
+  const { data: entetes, error } = await supabase.from('devis_fournisseur').select('*')
+    .eq('fournisseur_id', fournisseurId);
+  if (error) throw new Error(error.message);
+  const devis = (entetes || []).map(r => dbToDevis(r));
+  if (devis.length === 0) return [];
+  const { data: lignes, error: eL } = await supabase.from('devis_fournisseur_lignes').select('*')
+    .in('devis_id', devis.map(d => d.id)).order('ordre');
+  if (eL) throw new Error(eL.message);
+  const parDevis = new Map<string, LigneDevisFournisseur[]>();
+  for (const r of lignes || []) {
+    const l = dbToLigne(r);
+    const liste = parDevis.get(l.devisId);
+    if (liste) liste.push(l); else parDevis.set(l.devisId, [l]);
+  }
+  for (const d of devis) d.lignes = parDevis.get(d.id) || [];
+  return devis;
+}
