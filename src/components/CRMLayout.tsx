@@ -1,5 +1,5 @@
 import { useLocation, useNavigate, Link } from 'react-router-dom';
-import { Tag, LayoutDashboard, Users, Package, Truck, FileText, Menu, X, BarChart3, LogOut, ShoppingCart, Calculator, ClipboardList, ScanText, History, Receipt, Target, ChevronDown, ChevronRight, TrendingUp, TrendingDown, Settings, PanelLeftClose, PanelLeftOpen, Eye, Warehouse, ShieldCheck, FileSearch, ExternalLink, Mic, MailSearch, Ruler, Power, Globe, Link2, Plus, FlaskConical } from 'lucide-react';
+import { Tag, LayoutDashboard, Users, Package, Truck, FileText, Menu, X, BarChart3, LogOut, ShoppingCart, Calculator, ClipboardList, ScanText, History, Receipt, Target, ChevronDown, ChevronRight, TrendingUp, TrendingDown, Settings, PanelLeftClose, PanelLeftOpen, Eye, Warehouse, ShieldCheck, FileSearch, ExternalLink, Mic, MailSearch, Ruler, Power, Globe, Link2, Plus, FlaskConical, Scissors } from 'lucide-react';
 import { useState, useEffect, useMemo, useRef, useCallback, useContext, createContext, lazy, Suspense } from 'react';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
@@ -169,6 +169,8 @@ const NAV: NavEntry[] = [
   { type: 'link',  label: 'Stock',            icon: BarChart3,       path: '/stock' },
   { type: 'link',  label: 'Calcul Transport', icon: Calculator,      path: '/calculateur-ups' },
   { type: 'link',  label: 'Surface Pochoirs', icon: Ruler,           path: '/surface-pochoirs' },
+  /* Fabrication des pochoirs alu (AFC) : format, schéma, coût d'achat et prix de vente. */
+  { type: 'link',  label: 'Pochoirs alu',     icon: Scissors,        path: '/pochoirs-alu' },
   /* Sites et pages publiques, ouverts dans un onglet du NAVIGATEUR. Les liens
      ajoutés à la main (`liensWeb.ts`) et « Gérer les liens… » s'y joignent
      dans `navDroits`. Le Tarif en ligne est la page du client, hors coquille
