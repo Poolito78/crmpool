@@ -1,8 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Search, Trash2, ExternalLink, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
+import { Search, Trash2, ExternalLink, AlertTriangle, ChevronDown, ChevronUp, Scissors } from 'lucide-react';
+import { generateId } from '@/lib/store';
+import type { PochoirsDepuisAnalyse } from '@/pages/PochoirsAlu';
 import { cn } from '@/lib/utils';
 import {
   POCHOIRS_SURFACE, CATEGORIES_POCHOIRS, chercherPochoirs, surfaceDimension,
@@ -110,6 +113,7 @@ export default function CalculSurfacePochoirs() {
   const [galerie, setGalerie] = useState(true);
   const [categorie, setCategorie] = useState<CategoriePochoir | 'Tous'>('Tous');
   const champ = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
 
   const propositions = useMemo(() => chercherPochoirs(recherche), [recherche]);
   const dansGalerie = useMemo(
@@ -141,6 +145,20 @@ export default function CalculSurfacePochoirs() {
   const totalPlaque = detail.reduce((a, d) => a + d.totalPlaque, 0);
   const totalQte = detail.reduce((a, d) => a + d.l.qte, 0);
   const nbAVerifier = detail.filter(d => d.p.note).length;
+
+  /* La sélection → page Pochoirs alu (AFC) pour la cotation : la dimension
+     choisie devient celle du MOTIF, le fond tournant s'y ajoute là-bas. */
+  const coterEnAlu = () => {
+    const state: PochoirsDepuisAnalyse = {
+      pochoirAlu: {
+        pochoirs: detail.map(d => {
+          const [w, h] = d.p.tailles.length ? d.p.tailles[Math.min(d.l.taille, d.p.tailles.length - 1)] : [d.l.l, d.l.h];
+          return { id: generateId(), designation: d.p.nom, largeur: w, hauteur: h, quantite: d.l.qte, image: d.p.image, decouper: true };
+        }),
+      },
+    };
+    navigate('/pochoirs-alu', { state });
+  };
 
   return (
     <div className="space-y-4 p-4 md:p-6 max-w-6xl mx-auto">
@@ -237,7 +255,15 @@ export default function CalculSurfacePochoirs() {
       </Card>
 
       <Card>
-        <CardHeader className="pb-2"><CardTitle className="text-base">Pochoirs sélectionnés</CardTitle></CardHeader>
+        <CardHeader className="pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-base">Pochoirs sélectionnés</CardTitle>
+            <Button size="sm" variant="outline" disabled={detail.length === 0} onClick={coterEnAlu}
+                    title="Ouvrir la sélection dans Pochoirs alu : format hors-tout, découpe, coût AFC et prix de vente">
+              <Scissors className="w-4 h-4 mr-1" /> Coter en pochoirs alu (AFC)
+            </Button>
+          </div>
+        </CardHeader>
         <CardContent className="overflow-x-auto">
           {detail.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">

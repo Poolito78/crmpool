@@ -9,7 +9,7 @@
  *
  * Toute la règle est dans `pochoirAlu.ts` ; le tarif est celui de la fiche.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, FilePlus2, Plus, Search, Trash2, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -29,6 +29,7 @@ import {
   chiffrerPochoirs, lignesDevisPochoirs, placerSurPlaques, tarifDepuisFiche, zonePortDe,
   type PochoirCalcule, type PochoirSaisi, type Plaque, type ZonePort,
 } from '@/lib/pochoirAlu';
+import { chargerMasque, decouperSelonMotif, noteDecoupe, type DecoupeMotif, type MasqueMotif } from '@/lib/pochoirDecoupe';
 
 const nf = (n: number, d = 2) => n.toLocaleString('fr-FR', { maximumFractionDigits: d });
 const num = (s: string) => {
@@ -38,7 +39,7 @@ const num = (s: string) => {
 
 /* ── Schéma coté d'un pochoir ────────────────────────────────────────────── */
 
-function SchemaPochoir({ p, fondCm }: { p: PochoirCalcule; fondCm: number }) {
+function SchemaPochoir({ p, fondCm, dm }: { p: PochoirCalcule; fondCm: number; dm?: DecoupeMotif | null }) {
   if (!(p.htL > 0) || !(p.htH > 0)) return null;
   const marge = Math.max(p.htL, p.htH) * 0.14;
   const vbW = p.htL + marge * 2;
@@ -61,12 +62,25 @@ function SchemaPochoir({ p, fondCm }: { p: PochoirCalcule; fondCm: number }) {
           motif {nf(p.largeur)} × {nf(p.hauteur)}
         </text>
       )}
-      {/* Découpe en pièces */}
-      {Array.from({ length: nx - 1 }, (_, i) => (
+      {/* Découpe en pièces : suivant le motif, avec ses tenons de calage */}
+      {dm?.coupes.map((c, i) => (
+        <polyline key={`c${i}`} points={c.map(pt => `${pt.x},${pt.y}`).join(' ')} fill="none"
+                  className="stroke-red-600" strokeWidth={fs * 0.12} strokeLinejoin="round" />
+      ))}
+      {dm?.tenons.map((t, i) => {
+        const [w, s] = [t.largeur, t.saillie];
+        /* Languette en queue d'aronde, côté pièce du dessous / de droite. */
+        const pts = t.sens === 'bas'
+          ? [[t.x - w / 2, t.y], [t.x - w * 0.6, t.y + s], [t.x + w * 0.6, t.y + s], [t.x + w / 2, t.y]]
+          : [[t.x, t.y - w / 2], [t.x + s, t.y - w * 0.6], [t.x + s, t.y + w * 0.6], [t.x, t.y + w / 2]];
+        return <polygon key={`t${i}`} points={pts.map(q => q.join(',')).join(' ')}
+                        className="fill-red-600/25 stroke-red-600" strokeWidth={fs * 0.06} strokeLinejoin="round" />;
+      })}
+      {!dm && Array.from({ length: nx - 1 }, (_, i) => (
         <line key={`x${i}`} x1={(i + 1) * p.decoupe.l} y1={-fs * 0.3} x2={(i + 1) * p.decoupe.l} y2={p.htH + fs * 0.3}
               className="stroke-red-600" strokeWidth={fs * 0.1} strokeDasharray={`${fs * 0.5} ${fs * 0.3}`} />
       ))}
-      {Array.from({ length: ny - 1 }, (_, i) => (
+      {!dm && Array.from({ length: ny - 1 }, (_, i) => (
         <line key={`y${i}`} x1={-fs * 0.3} y1={(i + 1) * p.decoupe.h} x2={p.htL + fs * 0.3} y2={(i + 1) * p.decoupe.h}
               className="stroke-red-600" strokeWidth={fs * 0.1} strokeDasharray={`${fs * 0.5} ${fs * 0.3}`} />
       ))}
@@ -78,7 +92,9 @@ function SchemaPochoir({ p, fondCm }: { p: PochoirCalcule; fondCm: number }) {
             transform={`rotate(-90 ${-marge * 0.6} ${p.htH / 2})`}>{nf(p.htH)} cm</text>
       {/* Fond tournant */}
       <text x={p.htL / 2} y={p.htH + marge * 0.55} fontSize={fs * 0.85} textAnchor="middle" className="fill-muted-foreground">
-        fond tournant {nf(fondCm)} cm{nx * ny > 1 ? ` · ${nx * ny} pièces de ${nf(p.decoupe.l)} × ${nf(p.decoupe.h)} cm` : ''}
+        fond tournant {nf(fondCm)} cm{dm
+          ? ` · ${dm.pieces.length} pièces${dm.suitMotif ? ' suivant le motif' : ''} · ${dm.tenons.length} tenons`
+          : nx * ny > 1 ? ` · ${nx * ny} pièces de ${nf(p.decoupe.l)} × ${nf(p.decoupe.h)} cm` : ''}
       </text>
     </svg>
   );
@@ -148,7 +164,33 @@ export default function PochoirsAlu() {
     () => (fiche ? chiffrerPochoirs(pochoirs, tarifDepuisFiche(fiche, produits), { fondTournantMm, maquette, zonePort }) : null),
     [fiche, produits, pochoirs, fondTournantMm, maquette, zonePort],
   );
-  const plaques = useMemo(() => (chiffrage ? placerSurPlaques(chiffrage.pochoirs) : []), [chiffrage]);
+  /* Vignettes du catalogue → ouvertures du dessin, pour couper ENTRE ses éléments. */
+  const [masques, setMasques] = useState<Map<string, MasqueMotif | null>>(new Map());
+  const urlsImages = useMemo(() => Array.from(new Set(pochoirs.map(p => p.image).filter((u): u is string => !!u))), [pochoirs]);
+  useEffect(() => {
+    let actif = true;
+    for (const u of urlsImages) {
+      if (masques.has(u)) continue;
+      void chargerMasque(u).then(m => { if (actif) setMasques(prev => new Map(prev).set(u, m)); });
+    }
+    return () => { actif = false; };
+  }, [urlsImages, masques]);
+  const decoupes = useMemo(() => {
+    const r = new Map<string, DecoupeMotif>();
+    for (const p of chiffrage?.pochoirs ?? []) {
+      const d = decouperSelonMotif(p, fondTournantMm / 10, p.image ? masques.get(p.image) : null);
+      if (d) r.set(p.id, d);
+    }
+    return r;
+  }, [chiffrage, masques, fondTournantMm]);
+  const plaques = useMemo(
+    () => (chiffrage ? placerSurPlaques(chiffrage.pochoirs, new Map(Array.from(decoupes, ([id, d]) => [id, d.pieces]))) : []),
+    [chiffrage, decoupes],
+  );
+  const alertesDe = (p: PochoirCalcule) => {
+    const d = decoupes.get(p.id);
+    return d && p.alerteDecoupe ? p.alertes.map(a => (a === p.alerteDecoupe ? d.texte : a)) : p.alertes;
+  };
   const couleurs = useMemo(() => new Map(pochoirs.map((p, i) => [p.id, TEINTES[i % TEINTES.length]])), [pochoirs]);
   const propositions = useMemo(() => (recherche.trim() ? chercherPochoirs(recherche).slice(0, 8) : []), [recherche]);
 
@@ -169,7 +211,8 @@ export default function PochoirsAlu() {
     if (!fiche || !chiffrage) return;
     if (!(chiffrage.m2Facture > 0)) { toast.error('Saisissez au moins un pochoir avec ses cotes et sa quantité.'); return; }
     if (!clientId) { toast.error('Choisissez le client du devis.'); return; }
-    const lignes = lignesDevisPochoirs(chiffrage, fiche, client ?? null, generateId, fondTournantMm);
+    const lignes = lignesDevisPochoirs(chiffrage, fiche, client ?? null, generateId, fondTournantMm,
+      new Map(Array.from(decoupes, ([id, d]) => [id, noteDecoupe(d)])));
     const aujourdhui = new Date();
     const validite = new Date(aujourdhui);
     validite.setDate(validite.getDate() + 30);
@@ -341,8 +384,8 @@ export default function PochoirsAlu() {
                     </div>
                   ) : null;
                 })()}
-                <SchemaPochoir p={p} fondCm={fondTournantMm / 10} />
-                {p.alertes.map(a => (
+                <SchemaPochoir p={p} fondCm={fondTournantMm / 10} dm={decoupes.get(p.id)} />
+                {alertesDe(p).map(a => (
                   <div key={a} className="flex gap-1.5 text-xs text-amber-800 dark:text-amber-300">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" /> <span>{a}</span>
                   </div>

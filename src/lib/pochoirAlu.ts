@@ -113,6 +113,8 @@ export interface PochoirCalcule extends PochoirSaisi {
   /** Motif à proposer pour tomber sur un hors-tout multiple de 100 cm. */
   motifConseille?: { largeur: number; hauteur: number };
   alertes: string[];
+  /** L'alerte de découpe en pièces, que la découpe suivant le motif remplace (`pochoirDecoupe.ts`). */
+  alerteDecoupe?: string;
 }
 
 /** Tient en messagerie d'un seul tenant, dans un sens ou dans l'autre. */
@@ -158,12 +160,13 @@ export function calculerPochoir(p: PochoirSaisi, fondTournantMm = FOND_TOURNANT_
   const decouper = p.decouper ?? true;
   const decoupe = !messagerie && decouper ? decouperPieces(htL, htH) : { nx: 1, ny: 1, l: htL, h: htH };
   const alertes: string[] = [];
+  let alerteDecoupe: string | undefined;
 
   if (!(largeur > 0) || !(hauteur > 0)) alertes.push('Dimensions du motif à saisir.');
   if (!messagerie) {
-    alertes.push(decouper
-      ? `Hors-tout ${htL} × ${htH} cm au-delà de 80 × 120 : découpé en ${decoupe.nx * decoupe.ny} pièces de ${decoupe.l} × ${decoupe.h} cm (raccords entre pièces à valider avec AFC).`
-      : `Hors-tout ${htL} × ${htH} cm au-delà de 80 × 120 d'un seul tenant : transport hors messagerie, plus coûteux et jamais testé — à faire confirmer par AFC.`);
+    if (decouper) alerteDecoupe = `Hors-tout ${htL} × ${htH} cm au-delà de 80 × 120 : découpé en ${decoupe.nx * decoupe.ny} pièces de ${decoupe.l} × ${decoupe.h} cm (raccords entre pièces à valider avec AFC).`;
+    alertes.push(alerteDecoupe
+      ?? `Hors-tout ${htL} × ${htH} cm au-delà de 80 × 120 d'un seul tenant : transport hors messagerie, plus coûteux et jamais testé — à faire confirmer par AFC.`);
   }
   const { l: W, h: H } = PLAQUE_CM;
   if (!((decoupe.l <= W && decoupe.h <= H) || (decoupe.l <= H && decoupe.h <= W))) {
@@ -185,6 +188,7 @@ export function calculerPochoir(p: PochoirSaisi, fondTournantMm = FOND_TOURNANT_
     ...p, largeur, hauteur, quantite, decouper,
     htL, htH, m2Unitaire, m2Ligne: m2Unitaire * quantite,
     messagerie, decoupe, motifConseille, alertes,
+    ...(alerteDecoupe ? { alerteDecoupe } : {}),
   };
 }
 
@@ -212,17 +216,23 @@ export interface Plaque {
  * (la plus haute d'abord, chaque pièce tournée si cela l'aide). AFC fait son
  * propre calepinage : ceci montre seulement si la commande perd de la matière.
  */
-export function placerSurPlaques(pochoirs: PochoirCalcule[]): Plaque[] {
+export function placerSurPlaques(
+  pochoirs: PochoirCalcule[],
+  /** Pièces réelles d'un pochoir découpé suivant son motif (tailles inégales). */
+  piecesParPochoir?: Map<string, { l: number; h: number }[]>,
+): Plaque[] {
   const W = PLAQUE_CM.l, H = PLAQUE_CM.h;
   type P = { pochoirId: string; libelle: string; l: number; h: number };
   const pieces: P[] = [];
   for (const p of pochoirs) {
     if (!(p.decoupe.l > 0) || !(p.decoupe.h > 0)) continue;
-    const n = p.decoupe.nx * p.decoupe.ny;
+    const tailles = piecesParPochoir?.get(p.id)
+      ?? Array.from({ length: p.decoupe.nx * p.decoupe.ny }, () => ({ l: p.decoupe.l, h: p.decoupe.h }));
+    const n = tailles.length;
     for (let q = 0; q < p.quantite; q++) {
-      for (let i = 0; i < n; i++) {
-        pieces.push({ pochoirId: p.id, libelle: n > 1 ? `${p.designation} (${i + 1}/${n})` : p.designation, l: p.decoupe.l, h: p.decoupe.h });
-      }
+      tailles.forEach((t, i) => {
+        pieces.push({ pochoirId: p.id, libelle: n > 1 ? `${p.designation} (${i + 1}/${n})` : p.designation, l: t.l, h: t.h });
+      });
     }
   }
   /* À plat (le grand côté en largeur), les plus hautes d'abord. */
@@ -407,6 +417,8 @@ export function lignesDevisPochoirs(
   client: Client | null | undefined,
   genererId: () => string,
   fondTournantMm = FOND_TOURNANT_MM,
+  /** Note de découpe par pochoir (`noteDecoupe`), à la place des pièces égales. */
+  notesDecoupe?: Map<string, string>,
 ): LigneDevis[] {
   if (!(c.m2Facture > 0)) return [];
   const convenu = prixClientDeProduit(client?.id, fiche);
@@ -426,7 +438,9 @@ export function lignesDevisPochoirs(
       prixAchatLigne: u.coutU,
       tva,
       remise: 0,
-      ...(pieces > 1 ? { note: `Livré en ${pieces} pièces de ${nf(p.decoupe.l)} × ${nf(p.decoupe.h)} cm.` } : {}),
+      ...(notesDecoupe?.get(p.id)
+        ? { note: notesDecoupe.get(p.id) }
+        : pieces > 1 ? { note: `Livré en ${pieces} pièces de ${nf(p.decoupe.l)} × ${nf(p.decoupe.h)} cm.` } : {}),
     });
   }
   if (c.maquette > 0) {
