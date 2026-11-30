@@ -15,6 +15,8 @@ import { toast } from 'sonner';
 import { lireBonsPourExecution, pagesEnImages, ensemblesBpe, estTasmanPal, type BonPourExecution } from '@/lib/bonPourExecution';
 import { analyserDocument, extraireItemsPDF, extrairePagesPDF, redresserMilliers, type DocumentAnalysis, type LigneAnalysee, type TypeDocument, TYPE_LABELS } from '@/lib/analyseDocument';
 import { convertirPeintureTeintee } from '@/lib/peintureTeintee';
+import { pochoirsDepuisLignes } from '@/lib/pochoirAlu';
+import type { PochoirsDepuisAnalyse } from '@/pages/PochoirsAlu';
 import {
   estPlanKadri, lirePlanDirectionnel, aLireSurImage, avecPanneauxLus, lignesDuPlan, bilanPlan, titreEnsemble, codificationPal,
   TAUX_PAL_REFERENCE,
@@ -6057,6 +6059,18 @@ const [contratOdoo, setContratOdoo] = useState<
   const noMatchCF = result && isFournisseurDoc(result.typeDocument) && !matchedCF;
   const isDevisClient = result &&
     (result.typeDocument === 'devis_client' || result.typeDocument === 'demande_devis');
+  /* Une demande de pochoirs (avec cotes) : chiffrage AFC à la page Pochoirs alu. */
+  const pochoirsDemande = result && result.typeDocument === 'demande_devis'
+    ? pochoirsDepuisLignes(result.lignes, analyseTexteRef.current || texteSourceRef.current, generateId)
+    : null;
+  const ouvrirPochoirsAlu = () => {
+    if (!pochoirsDemande) return;
+    const state: PochoirsDepuisAnalyse = {
+      pochoirAlu: { clientId: creerDevisClientId || undefined, pochoirs: pochoirsDemande.pochoirs, aPreciser: pochoirsDemande.aPreciser },
+    };
+    onOpenChange(false);
+    navigate('/pochoirs-alu', { state });
+  };
   const isCC = result && result.typeDocument === 'commande_client';
   const isFact = result && (result.typeDocument === 'facture_fournisseur' || result.typeDocument === 'facture_client');
   const isAutre = result && result.typeDocument === 'autre';
@@ -7049,6 +7063,28 @@ const [contratOdoo, setContratOdoo] = useState<
                 {/* ═══ DEVIS RÉALISÉ : comparé au chiffrage du CRM ═══ */}
                 {(result.typeDocument === 'devis_client' || result.typeDocument === 'offre_prix') && (
                   <ComparaisonDevisRealise analyse={result} clientId={creerDevisClientId || creerCCClientId} texte={texte} />
+                )}
+
+                {/* ═══ POCHOIRS ALU : chiffrage AFC, prix à l'unité ═══ */}
+                {pochoirsDemande && (
+                  <div className="rounded-xl border border-sky-300 bg-sky-50 dark:bg-sky-950/40 dark:border-sky-800 p-3 space-y-2">
+                    <div className="text-sm font-medium">
+                      {pochoirsDemande.pochoirs.length} pochoir{pochoirsDemande.pochoirs.length > 1 ? 's' : ''} dans la demande
+                    </div>
+                    <ul className="text-xs space-y-0.5">
+                      {pochoirsDemande.pochoirs.map((p, i) => (
+                        <li key={i}>
+                          {p.quantite} × {p.designation} — {p.largeur > 0 && p.hauteur > 0 ? `motif ${p.largeur} × ${p.hauteur} cm` : <span className="text-amber-700 dark:text-amber-300">cotes à saisir</span>}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-xs text-muted-foreground">
+                      Pochoirs alu brut 1,5 mm fabriqués par AFC : format hors-tout, contraintes de découpe, coût d'achat et prix unitaire de chaque pochoir.
+                    </p>
+                    <Button size="sm" variant="outline" className="w-full" onClick={ouvrirPochoirsAlu}>
+                      <ExternalLink className="w-4 h-4 mr-2" /> Chiffrer en pochoirs alu (AFC)
+                    </Button>
+                  </div>
                 )}
 
                 {/* ═══ ACTION : créer devis ═══ */}

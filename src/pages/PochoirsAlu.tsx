@@ -10,7 +10,7 @@
  * Toute la règle est dans `pochoirAlu.ts` ; le tarif est celui de la fiche.
  */
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, FilePlus2, Plus, Search, Trash2, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -115,13 +115,19 @@ function SchemaPlaque({ plaque, n, couleurs }: { plaque: Plaque; n: number; coul
 
 const vide = (): PochoirSaisi => ({ id: generateId(), designation: '', largeur: 0, hauteur: 0, quantite: 1, decouper: true });
 
+/** Ce que l'analyse de document passe à la page (`navigate(…, { state })`). */
+export interface PochoirsDepuisAnalyse {
+  pochoirAlu: { clientId?: string; pochoirs: PochoirSaisi[]; aPreciser?: string[] };
+}
+
 export default function PochoirsAlu() {
   const { clients, produits, devis, numerosLiberes, updateDevis } = useCRM();
   const { canAchat } = useCurrentUser();
   const { serieDe } = useSocietes();
   const navigate = useNavigate();
-  const [clientId, setClientId] = useState('');
-  const [pochoirs, setPochoirs] = useState<PochoirSaisi[]>([vide()]);
+  const depuisAnalyse = (useLocation().state as PochoirsDepuisAnalyse | null)?.pochoirAlu;
+  const [clientId, setClientId] = useState(depuisAnalyse?.clientId ?? '');
+  const [pochoirs, setPochoirs] = useState<PochoirSaisi[]>(depuisAnalyse?.pochoirs.length ? depuisAnalyse.pochoirs : [vide()]);
   const [fondMm, setFondMm] = useState(String(FOND_TOURNANT_MM));
   const [maquette, setMaquette] = useState(false);
   const [recherche, setRecherche] = useState('');
@@ -185,7 +191,7 @@ export default function PochoirsAlu() {
     };
     updateDevis(prev => [nouveau, ...prev]);
     const alertes = chiffrage.pochoirs.reduce((s, p) => s + p.alertes.length, 0);
-    toast.success(`Devis ${numero} créé : ${nf(chiffrage.m2Facture)} m² de pochoirs alu`,
+    toast.success(`Devis ${numero} créé : ${chiffrage.unitaires.length} pochoir(s) alu à l'unité`,
       alertes ? { description: `${alertes} point(s) à vérifier avec AFC — voir le détail sous la ligne.`, duration: 12000 } : undefined);
     navigate(`/devis?editDevis=${nouveau.id}`);
   };
@@ -198,6 +204,15 @@ export default function PochoirsAlu() {
           Pochoirs alu brut 1,5 mm découpés par AFC COMMUNICATION : format à fabriquer selon leurs contraintes, schéma coté, coût d'achat et prix de vente.
         </p>
       </div>
+
+      {depuisAnalyse && (
+        <div className="rounded-lg border border-sky-300 bg-sky-50 p-3 text-sm text-sky-900 dark:bg-sky-950/40 dark:text-sky-200 space-y-1">
+          <div className="font-medium">Pochoirs repris de l'analyse de document : cotes lues comme celles du MOTIF, à vérifier.</div>
+          {depuisAnalyse.aPreciser?.map(a => (
+            <div key={a} className="flex gap-1.5 text-xs"><AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" /> {a}</div>
+          ))}
+        </div>
+      )}
 
       {!fiche && (
         <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:bg-red-950/40 dark:text-red-200">
@@ -317,6 +332,15 @@ export default function PochoirsAlu() {
                   <span className="font-medium">{p.quantite} × {p.designation || 'Pochoir sans nom'}</span>
                   <span className="text-xs text-muted-foreground tabular-nums">{nf(p.m2Unitaire, 3)} m² / pochoir</span>
                 </div>
+                {(() => {
+                  const u = chiffrage.unitaires.find(x => x.id === p.id);
+                  return u ? (
+                    <div className="flex flex-wrap gap-x-3 text-xs tabular-nums">
+                      <span>Prix unitaire : <b>{formatMontant(u.revendeurU)}</b> revendeur · <b>{formatMontant(u.publicU)}</b> public</span>
+                      {canAchat && <span className="text-muted-foreground">coût AFC {formatMontant(u.coutU)} / u</span>}
+                    </div>
+                  ) : null;
+                })()}
                 <SchemaPochoir p={p} fondCm={fondTournantMm / 10} />
                 {p.alertes.map(a => (
                   <div key={a} className="flex gap-1.5 text-xs text-amber-800 dark:text-amber-300">
@@ -375,8 +399,9 @@ export default function PochoirsAlu() {
               )}
               <div className="rounded-lg border border-primary/40 bg-primary/5 p-3 space-y-1">
                 <div className="font-semibold">Prix de vente HT</div>
-                <Ligne libelle={`Revendeur : ${formatMontant(chiffrage.revendeurM2)} / m²`} montant={chiffrage.revendeurPochoirs} />
-                <Ligne libelle={`Public : ${formatMontant(chiffrage.publicM2)} / m²`} montant={chiffrage.publicPochoirs} />
+                <Ligne libelle={`Pochoirs revendeur (${formatMontant(chiffrage.revendeurM2)} / m²)`} montant={chiffrage.revendeurPochoirs} />
+                <Ligne libelle={`Pochoirs public (${formatMontant(chiffrage.publicM2)} / m²)`} montant={chiffrage.publicPochoirs} />
+                <div className="text-xs text-muted-foreground">Au devis : un prix unitaire par pochoir = prix au m² × sa surface hors-tout.</div>
                 {chiffrage.maquette > 0 && (
                   <div className="text-xs text-muted-foreground">
                     + maquette : {formatMontant(chiffrage.revendeurMaquette)} revendeur, {formatMontant(chiffrage.publicMaquette)} public

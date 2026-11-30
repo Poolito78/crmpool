@@ -26,9 +26,14 @@
  * (1 − remise revendeur de la fiche, 30 %).
  * Port (même règle) : 50 € d'achat en Île-de-France, 90 € ailleurs, revendu
  * × 1,34 — en frais de port du devis, coût d'achat saisi (`portAchatManuel`).
+ *
+ * Au devis, les pochoirs se vendent À L'UNITÉ (règle du 30/11/2026) : le prix
+ * au m² × la surface hors-tout de chacun (`lignesDevisPochoirs`). Une demande
+ * de client analysée en donne les pochoirs (`pochoirsDepuisLignes`) et ouvre
+ * la page Pochoirs alu déjà remplie.
  */
 import {
-  designationProduit, forfaitAchatCommande, getPrixPourQuantite,
+  forfaitAchatCommande, getPrixPourQuantite,
   type Client, type LigneDevis, type Produit,
 } from './store';
 import { prixClientDeProduit } from './memoirePrix';
@@ -310,6 +315,20 @@ export interface ChiffragePochoirs {
   portVente: number;
   revendeurTotal: number;
   publicTotal: number;
+  /**
+   * Le prix À L'UNITÉ de chaque pochoir : le prix au m² × sa surface
+   * hors-tout, le minimum d'AFC et le FT répartis au prorata des surfaces.
+   */
+  unitaires: PrixUnitairePochoir[];
+}
+
+export interface PrixUnitairePochoir {
+  id: string;
+  /** m² facturés pour UN pochoir (minimum d'AFC réparti). */
+  m2: number;
+  coutU: number;
+  revendeurU: number;
+  publicU: number;
 }
 
 export function chiffrerPochoirs(
@@ -334,13 +353,32 @@ export function chiffrerPochoirs(
   const publicMaquette = versPublic(revendeurMaquette);
   const portAchat = opts.zonePort && m2Facture > 0 ? PORT_AFC[opts.zonePort] : 0;
   const portVente = r2(portAchat * COEF_VENTE_PORT);
+  /* Surfaces brutes (non arrondies) : la part de chaque pochoir. */
+  const m2Brut = pochoirs.reduce((s, p) => s + p.m2Ligne, 0);
+  const unitaires: PrixUnitairePochoir[] = m2Brut > 0
+    ? pochoirs.filter(p => p.quantite > 0 && p.m2Unitaire > 0).map(p => {
+        const part = p.m2Unitaire / m2Brut;
+        const coutU = r2((coutMatiere + ft) * part);
+        const revendeurU = r2(revendeurM2 * m2Facture * part);
+        return { id: p.id, m2: m2Facture * part, coutU, revendeurU, publicU: versPublic(revendeurU) };
+      })
+    : [];
+  /* Les totaux de vente sont ceux du devis : la somme des prix unitaires
+     arrondis, pas le prix au m² × la surface (quelques centimes d'écart). */
+  const somme = (cle: 'revendeurU' | 'publicU') => r2(unitaires.reduce((s, u) => {
+    const p = pochoirs.find(x => x.id === u.id)!;
+    return s + u[cle] * p.quantite;
+  }, 0));
+  const revendeurU = unitaires.length ? somme('revendeurU') : revendeurPochoirs;
+  const publicU = unitaires.length ? somme('publicU') : publicPochoirs;
   return {
     pochoirs, m2Total, m2Facture, achatM2, coutMatiere, ft, maquette,
     coutAfc: r2(coutAfc + portAchat),
-    revendeurM2, publicM2, revendeurPochoirs, publicPochoirs,
+    revendeurM2, publicM2, revendeurPochoirs: revendeurU, publicPochoirs: publicU,
     revendeurMaquette, publicMaquette, portAchat, portVente,
-    revendeurTotal: r2(revendeurPochoirs + revendeurMaquette + portVente),
-    publicTotal: r2(publicPochoirs + publicMaquette + portVente),
+    revendeurTotal: r2(revendeurU + revendeurMaquette + portVente),
+    publicTotal: r2(publicU + publicMaquette + portVente),
+    unitaires,
   };
 }
 
@@ -348,24 +386,20 @@ export function chiffrerPochoirs(
 
 const nf = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
 
-/** Le détail des pochoirs, imprimé sous la ligne du devis. */
-export function notePochoirs(c: ChiffragePochoirs, fondTournantMm = FOND_TOURNANT_MM): string {
-  const l = c.pochoirs.filter(p => p.quantite > 0 && p.m2Unitaire > 0).map(p => {
-    const pieces = p.decoupe.nx * p.decoupe.ny;
-    return `• ${p.quantite} × ${p.designation} : motif ${nf(p.largeur)} × ${nf(p.hauteur)} cm, hors-tout ${nf(p.htL)} × ${nf(p.htH)} cm`
-      + (pieces > 1 ? ` en ${pieces} pièces de ${nf(p.decoupe.l)} × ${nf(p.decoupe.h)} cm` : '')
-      + ` (${nf(p.m2Ligne)} m²)`;
-  });
-  l.push(`Pochoirs alu brut 1,5 mm, fond tournant de ${nf(fondTournantMm / 10)} cm compris. Surface hors-tout : ${nf(c.m2Total)} m²`
-    + (c.m2Facture > c.m2Total ? ` — minimum facturé ${nf(c.m2Facture)} m²` : '') + '.');
-  return l.join('\n');
+/** Le libellé d'un pochoir au devis : ce qu'il représente et ses cotes. */
+export function libellePochoir(p: PochoirCalcule): string {
+  return `Pochoir alu brut 1,5 mm — ${p.designation.trim() || 'pochoir'}`
+    + ` (motif ${nf(p.largeur)} × ${nf(p.hauteur)} cm, hors-tout ${nf(p.htL)} × ${nf(p.htH)} cm)`;
 }
 
 /**
- * Les lignes du devis : POCHOIRALU au m² facturé, au prix du client — prix
- * convenu sur sa fiche, sinon revendeur s'il l'est, sinon public — et la
- * maquette en ligne libre, son coût AFC en prix d'achat. Le coût du devis
- * compte l'achat au palier et le FT par le forfait de la fiche.
+ * Les lignes du devis : UNE LIGNE PAR POCHOIR, à l'unité (règle du
+ * 30/11/2026) — le prix au m² × la surface hors-tout du pochoir, le minimum
+ * d'AFC et le FT répartis au prorata des surfaces. Prix du client : prix
+ * convenu sur la fiche POCHOIRALU (au m², ramené au pochoir), sinon revendeur
+ * s'il l'est, sinon public. Le coût AFC de chaque pochoir est son prix
+ * d'achat (`prixAchatLigne`) : la marge du devis est juste sans relire la
+ * fiche. Puis la maquette, et une ligne de texte sur la fabrication.
  */
 export function lignesDevisPochoirs(
   c: ChiffragePochoirs,
@@ -377,17 +411,24 @@ export function lignesDevisPochoirs(
   if (!(c.m2Facture > 0)) return [];
   const convenu = prixClientDeProduit(client?.id, fiche);
   const revendeur = !!client?.estRevendeur;
-  const lignes: LigneDevis[] = [{
-    id: genererId(),
-    produitId: fiche.id,
-    description: designationProduit(fiche),
-    quantite: c.m2Facture,
-    unite: fiche.unite || 'm²',
-    prixUnitaireHT: convenu ? convenu.prix : revendeur ? c.revendeurM2 : c.publicM2,
-    tva: fiche.tva ?? 20,
-    remise: 0,
-    note: notePochoirs(c, fondTournantMm),
-  }];
+  const tva = fiche.tva ?? 20;
+  const lignes: LigneDevis[] = [];
+  for (const u of c.unitaires) {
+    const p = c.pochoirs.find(x => x.id === u.id);
+    if (!p) continue;
+    const pieces = p.decoupe.nx * p.decoupe.ny;
+    lignes.push({
+      id: genererId(),
+      description: libellePochoir(p),
+      quantite: p.quantite,
+      unite: 'u',
+      prixUnitaireHT: convenu ? r2(convenu.prix * u.m2) : revendeur ? u.revendeurU : u.publicU,
+      prixAchatLigne: u.coutU,
+      tva,
+      remise: 0,
+      ...(pieces > 1 ? { note: `Livré en ${pieces} pièces de ${nf(p.decoupe.l)} × ${nf(p.decoupe.h)} cm.` } : {}),
+    });
+  }
   if (c.maquette > 0) {
     lignes.push({
       id: genererId(),
@@ -396,9 +437,80 @@ export function lignesDevisPochoirs(
       unite: 'u',
       prixUnitaireHT: revendeur ? c.revendeurMaquette : c.publicMaquette,
       prixAchatLigne: c.maquette,
-      tva: fiche.tva ?? 20,
+      tva,
       remise: 0,
     });
   }
+  lignes.push({
+    id: genererId(),
+    type: 'texte',
+    description: `Pochoirs alu brut 1,5 mm découpés à la CNC, pattes de raccord et fond tournant de ${nf(fondTournantMm / 10)} cm compris.`
+      + (c.m2Facture > c.m2Total ? ` Minimum de fabrication de ${nf(c.m2Facture)} m² réparti sur les pochoirs.` : ''),
+    quantite: 0, unite: '', prixUnitaireHT: 0, tva, remise: 0,
+  });
   return lignes;
+}
+
+/* ── Les pochoirs d'une demande analysée ─────────────────────────────────── */
+
+export interface PochoirsDemande {
+  pochoirs: PochoirSaisi[];
+  /** Ce que la lecture n'a pas pu établir : à vérifier sur la page. */
+  aPreciser: string[];
+}
+
+const COTES = /(\d+(?:[.,]\d+)?)\s*(mm|cm|m)?\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|m)?\b/gi;
+const enCm = (v: number, u: string) => (u === 'mm' ? v / 10 : u === 'm' ? v * 100 : v);
+
+/**
+ * Les pochoirs d'une demande de devis : chaque ligne qui parle de pochoir
+ * (ou qui porte des cotes dans un document qui en parle), ses cotes lues
+ * comme celles du MOTIF, sa quantité. « 500x500 + 700x700 » donne deux
+ * éléments. Une cote sans unité est supposée en cm jusqu'à 300, en mm
+ * au-delà — et l'écran le dit. Rien quand le document ne parle pas de pochoir.
+ */
+export function pochoirsDepuisLignes(
+  lignes: { description?: string; reference?: string; quantite?: number }[],
+  texteSource = '',
+  genererId: () => string = () => Math.random().toString(36).slice(2),
+): PochoirsDemande | null {
+  const toutLeTexte = [texteSource, ...lignes.map(l => `${l.reference || ''} ${l.description || ''}`)].join('\n');
+  if (!/pochoirs?/i.test(toutLeTexte)) return null;
+  const pochoirs: PochoirSaisi[] = [];
+  const aPreciser: string[] = [];
+  for (const l of lignes) {
+    const texte = `${l.description || ''}`.trim();
+    const cotes = [...texte.matchAll(COTES)];
+    if (!/pochoir/i.test(`${l.reference || ''} ${texte}`) && !cotes.length) continue;
+    const quantite = l.quantite && l.quantite > 0 ? Math.round(l.quantite) : 1;
+    const designation = texte
+      .replace(COTES, ' ')
+      .replace(/\b\d+\s*(?:ex\.?|exemplaires?)\b/gi, ' ')
+      .replace(/\bpochoirs?\s*(?:en\s+)?(?:alu(?:minium)?)?\b/gi, ' ')
+      .replace(/\b(?:alu(?:minium)?\s*)?(?:brut\s*)?1[.,]5\s*mm\b/gi, ' ')
+      .replace(/\s+/g, ' ').replace(/^[\s:,;–—-]+|[\s:,;–—+-]+$/g, '').trim() || 'Pochoir';
+    if (!cotes.length) {
+      aPreciser.push(`« ${texte} » : cotes du motif à saisir.`);
+      pochoirs.push({ id: genererId(), designation, largeur: 0, hauteur: 0, quantite, decouper: true });
+      continue;
+    }
+    cotes.forEach((m, i) => {
+      const a = parseFloat(m[1].replace(',', '.'));
+      const b = parseFloat(m[3].replace(',', '.'));
+      let unite = (m[4] || m[2] || '').toLowerCase();
+      if (!unite) {
+        unite = Math.max(a, b) > 300 ? 'mm' : 'cm';
+        aPreciser.push(`« ${texte} » : ${m[0].trim()} sans unité, lu en ${unite}.`);
+      }
+      pochoirs.push({
+        id: genererId(),
+        designation: cotes.length > 1 ? `${designation} (élément ${i + 1}/${cotes.length})` : designation,
+        largeur: r2(enCm(a, unite)),
+        hauteur: r2(enCm(b, unite)),
+        quantite,
+        decouper: true,
+      });
+    });
+  }
+  return pochoirs.length ? { pochoirs, aPreciser } : null;
 }
