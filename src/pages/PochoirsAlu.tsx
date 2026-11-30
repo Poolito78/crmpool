@@ -23,7 +23,7 @@ import { useCurrentUser } from '@/hooks/useAuth';
 import { useSocietes } from '@/hooks/useSocietes';
 import { formatMontant, generateId, type Devis } from '@/lib/store';
 import { prochainNumeroDevis } from '@/lib/numeroDevis';
-import { chercherPochoirs } from '@/lib/pochoirsSurface';
+import { chercherPochoirs, type PochoirSurface } from '@/lib/pochoirsSurface';
 import {
   CONTRAINTES_DECOUPE, COEF_REVENDEUR_POCHOIR, COEF_VENTE_PORT, FOND_TOURNANT_MM, PLAQUE_CM, PORT_AFC, REF_POCHOIR_ALU,
   chiffrerPochoirs, lignesDevisPochoirs, placerSurPlaques, tarifDepuisFiche, zonePortDe,
@@ -192,14 +192,18 @@ export default function PochoirsAlu() {
     return d && p.alerteDecoupe ? p.alertes.map(a => (a === p.alerteDecoupe ? d.texte : a)) : p.alertes;
   };
   const couleurs = useMemo(() => new Map(pochoirs.map((p, i) => [p.id, TEINTES[i % TEINTES.length]])), [pochoirs]);
-  const propositions = useMemo(() => (recherche.trim() ? chercherPochoirs(recherche).slice(0, 8) : []), [recherche]);
+  /* Une proposition par TAILLE du catalogue : le cycliste existe en 40 × 64
+     et en 80 × 128, les deux doivent se choisir. */
+  const propositions = useMemo(() => (recherche.trim()
+    ? chercherPochoirs(recherche).slice(0, 8)
+      .flatMap(c => (c.tailles.length ? c.tailles : [undefined]).map((t, i) => ({ c, t, cle: `${c.id}#${i}` })))
+      .slice(0, 12)
+    : []), [recherche]);
 
   const maj = (id: string, patch: Partial<PochoirSaisi>) =>
     setPochoirs(prev => prev.map(p => (p.id === id ? { ...p, ...patch } : p)));
-  const ajouterCatalogue = (id: string) => {
-    const c = chercherPochoirs(recherche).find(x => x.id === id);
-    if (!c) return;
-    const [l, h] = c.tailles[0] ?? [0, 0];
+  const ajouterCatalogue = (c: PochoirSurface, taille?: [number, number]) => {
+    const [l, h] = taille ?? [0, 0];
     setPochoirs(prev => [
       ...prev.filter(p => p.designation || p.largeur || p.hauteur),
       { id: generateId(), designation: c.nom, largeur: l, hauteur: h, quantite: 1, image: c.image, decouper: true },
@@ -280,12 +284,12 @@ export default function PochoirsAlu() {
             <Input value={recherche} onChange={e => setRecherche(e.target.value)} placeholder="Motif du catalogue (vélo, PMR, flèche…)" className="pl-8" />
             {propositions.length > 0 && (
               <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover shadow-md">
-                {propositions.map(c => (
-                  <button key={c.id} type="button" onClick={() => ajouterCatalogue(c.id)}
+                {propositions.map(({ c, t, cle }) => (
+                  <button key={cle} type="button" onClick={() => ajouterCatalogue(c, t)}
                           className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-muted">
                     <img src={c.image} alt="" className="h-8 w-8 rounded border bg-white object-contain" />
                     <span className="flex-1">{c.nom}</span>
-                    {c.tailles[0] && <span className="text-xs text-muted-foreground">{c.tailles[0][0]} × {c.tailles[0][1]} cm</span>}
+                    <span className="text-xs text-muted-foreground">{t ? `${t[0]} × ${t[1]} cm` : 'cotes à saisir'}</span>
                   </button>
                 ))}
               </div>
