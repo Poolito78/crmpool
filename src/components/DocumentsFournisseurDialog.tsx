@@ -1,15 +1,21 @@
-import { useRef, useState } from 'react';
-import { Download, FileText, Loader2, Pencil, Trash2, Upload } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Download, FileText, Loader2, Pencil, ScanText, Search, Trash2, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { Fournisseur } from '@/lib/store';
 import {
-  GENRES_DOC_FOURNISSEUR, LIBELLE_GENRE_FOURNISSEUR, ajouterDocumentFournisseur, annoterDocumentFournisseur, formatTaille,
-  lienDocumentFournisseur, reclasserDocumentsFournisseur, supprimerDocumentFournisseur, useDocumentsFournisseur,
-  type DocumentFournisseur, type GenreDocFournisseur,
+  GENRES_A_LIGNES, GENRES_DOC_FOURNISSEUR, LIBELLE_GENRE_FOURNISSEUR, ajouterDocumentFournisseur, annoterDocumentFournisseur,
+  enregistrerLignesDocumentFournisseur, formatTaille, ligneCorrespond, lienDocumentFournisseur, reclasserDocumentsFournisseur,
+  supprimerDocumentFournisseur, texteRecherche, useDocumentsFournisseur,
+  type DocumentFournisseur, type GenreDocFournisseur, type LigneDocFournisseur,
 } from '@/lib/gedFournisseur';
+
+const euros = (n: number) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 4 });
+/** Date qui fait foi pour un prix : celle du document, à défaut son classement. */
+const dateDuDocument = (d: DocumentFournisseur) => d.dateDocument || d.createdAt.slice(0, 10);
+const dateFr = (iso: string) => new Date(iso).toLocaleDateString('fr-FR');
 
 /** Les documents rangés sur la fiche d'un fournisseur (mini-GED). */
 interface PanelProps {
@@ -30,8 +36,70 @@ export function DocumentsFournisseurPanel({ fournisseurId, onChange }: PanelProp
   const [genreReclasse, setGenreReclasse] = useState<GenreDocFournisseur>('devis');
   const [reclassement, setReclassement] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Recherche d'un produit dans les lignes des documents (prix à date).
+  const [recherche, setRecherche] = useState('');
+  // Lecture après coup des lignes des documents rangés avant (progression).
+  const [lecture, setLecture] = useState<{ fait: number; total: number } | null>(null);
 
-  const visibles = filtre === 'tous' ? documents : documents.filter(d => d.genre === filtre);
+  const duGenre = useMemo(
+    () => (filtre === 'tous' ? documents : documents.filter(d => d.genre === filtre)),
+    [documents, filtre],
+  );
+  const cherche = recherche.trim().length > 0;
+
+  /* Chaque ligne d'article qui répond, avec son document : la plus récente en
+     tête — c'est le dernier prix payé ou proposé qu'on veut voir d'abord. */
+  const prixTrouves = useMemo(() => {
+    if (!cherche) return [];
+    const res: { doc: DocumentFournisseur; ligne: LigneDocFournisseur }[] = [];
+    for (const doc of duGenre) for (const ligne of doc.lignes ?? []) {
+      if (ligneCorrespond(ligne, recherche)) res.push({ doc, ligne });
+    }
+    return res.sort((a, b) => dateDuDocument(b.doc).localeCompare(dateDuDocument(a.doc)));
+  }, [duGenre, recherche, cherche]);
+
+  /* Les documents gardés par la recherche : une ligne qui répond, ou le nom,
+     le numéro, l'annotation (« tarifs FLOWFAST 2027 »). */
+  const visibles = useMemo(() => {
+    if (!cherche) return duGenre;
+    const mots = texteRecherche(recherche).trim().split(' ').filter(Boolean);
+    const avecLigne = new Set(prixTrouves.map(p => p.doc.id));
+    const repond = (d: DocumentFournisseur) => {
+      const cible = texteRecherche(`${d.fichierNom} ${d.numero} ${d.annotation} ${d.libelle}`);
+      return mots.every(m => cible.includes(m));
+    };
+    return duGenre
+      .filter(d => avecLigne.has(d.id) || repond(d))
+      .sort((a, b) => dateDuDocument(b).localeCompare(dateDuDocument(a)));
+  }, [duGenre, recherche, cherche, prixTrouves]);
+
+  // Documents à prix (devis, commande, BL, facture) dont les lignes n'ont jamais été lues.
+  const aLire = documents.filter(d => d.lignes === null && GENRES_A_LIGNES.includes(d.genre));
+
+  async function lireLignes(docs: DocumentFournisseur[]) {
+    if (docs.length === 0 || lecture) return;
+    const { lireLignesDocumentFournisseur } = await import('@/lib/lireLignesDocumentFournisseur');
+    setLecture({ fait: 0, total: docs.length });
+    let ok = 0;
+    for (let i = 0; i < docs.length; i++) {
+      const d = docs[i];
+      try {
+        const lu = await lireLignesDocumentFournisseur(d);
+        // L'en-tête lu ne complète que ce qui manque : une saisie n'est jamais remplacée.
+        await enregistrerLignesDocumentFournisseur(d.id, lu.lignes, {
+          numero: d.numero ? undefined : lu.numero,
+          dateDocument: d.dateDocument ? undefined : lu.dateDocument,
+          montantHT: d.montantHT != null ? undefined : lu.montantHT,
+        });
+        ok++;
+      } catch (err) {
+        toast.error(`${d.fichierNom} : ${err instanceof Error ? err.message : 'lecture impossible'}`);
+      }
+      setLecture({ fait: i + 1, total: docs.length });
+    }
+    setLecture(null);
+    if (ok > 0) toast.success(`Lignes lues sur ${ok} document${ok > 1 ? 's' : ''}`);
+  }
   // Un document supprimé entre-temps ne compte plus dans la sélection.
   const coches = documents.filter(d => selection.has(d.id));
 
@@ -107,6 +175,38 @@ export function DocumentsFournisseurPanel({ fournisseurId, onChange }: PanelProp
             onChange={e => { void ajouter(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
         </div>
 
+        <div className="shrink-0 relative">
+          <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+          <input value={recherche} onChange={e => setRecherche(e.target.value)}
+            onKeyDown={e => {
+              // Échap efface la recherche, pas la fenêtre.
+              if (e.key === 'Escape' && recherche) { e.preventDefault(); e.stopPropagation(); setRecherche(''); }
+            }}
+            placeholder="Rechercher un produit acheté ou en devis (réf., désignation)…"
+            className="w-full h-9 rounded-lg border border-input bg-background pl-8 pr-8 text-sm" />
+          {recherche && (
+            <button onClick={() => setRecherche('')} title="Effacer la recherche"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-muted text-muted-foreground">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {aLire.length > 0 && (
+          <div className="shrink-0 flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+            <ScanText className="w-4 h-4 text-warning shrink-0" />
+            <span className="flex-1 min-w-[12rem]">
+              {lecture
+                ? `Lecture des lignes… ${lecture.fait}/${lecture.total}`
+                : `${aLire.length} document${aLire.length > 1 ? 's' : ''} sans lignes lues : la recherche n'y voit pas les produits.`}
+            </span>
+            <Button size="sm" variant="outline" className="h-7 text-xs bg-background" disabled={!!lecture}
+              onClick={() => void lireLignes(aLire)}>
+              {lecture ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : null}Lire les lignes
+            </Button>
+          </div>
+        )}
+
         <div className="shrink-0 flex flex-wrap gap-1.5">
           {(['tous', ...GENRES_DOC_FOURNISSEUR] as const).map(g => (
             <button key={g} onClick={() => setFiltre(g)}
@@ -134,10 +234,47 @@ export function DocumentsFournisseurPanel({ fournisseurId, onChange }: PanelProp
         )}
 
         <div className="flex-1 overflow-y-auto min-h-0 space-y-1.5">
+          {cherche && (
+            <div className="rounded-lg border border-primary/30 bg-primary/5 p-2 space-y-1">
+              <p className="px-1 text-xs font-semibold text-primary">
+                {prixTrouves.length > 0
+                  ? `${prixTrouves.length} prix trouvé${prixTrouves.length > 1 ? 's' : ''} — du plus récent au plus ancien`
+                  : 'Aucune ligne de document ne contient ce produit.'}
+              </p>
+              {prixTrouves.map(({ doc, ligne }, i) => (
+                <button key={`${doc.id}-${i}`} onClick={() => void ouvrir(doc)} title="Ouvrir le document"
+                  className="w-full text-left flex items-start gap-3 rounded-md bg-background border border-border px-2.5 py-1.5 hover:border-primary">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium leading-snug">
+                      {ligne.description || ligne.reference}
+                      {ligne.reference && ligne.description
+                        ? <span className="text-muted-foreground font-normal"> · {ligne.reference}</span> : null}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {dateFr(dateDuDocument(doc))} · {LIBELLE_GENRE_FOURNISSEUR[doc.genre]}{doc.numero ? ` n° ${doc.numero}` : ''}
+                      {ligne.quantite != null ? ` · qté ${ligne.quantite.toLocaleString('fr-FR')}${ligne.unite ? ` ${ligne.unite}` : ''}` : ''}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    {ligne.prixUnitaireHT != null
+                      ? <p className="text-sm font-semibold tabular-nums">{euros(ligne.prixUnitaireHT)} <span className="text-xs font-normal text-muted-foreground">HT</span></p>
+                      : <p className="text-xs text-muted-foreground italic">sans prix</p>}
+                    {ligne.prixConseille != null && ligne.prixConseille !== ligne.prixUnitaireHT && (
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        brut {euros(ligne.prixConseille)}{ligne.remise ? ` · −${ligne.remise.toLocaleString('fr-FR')} %` : ''}
+                      </p>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
           {chargement && <p className="text-sm text-muted-foreground">Chargement…</p>}
           {erreur && <p className="text-sm text-destructive">Lecture impossible : {erreur} (migration appliquée ?)</p>}
           {!chargement && !erreur && visibles.length === 0 && (
-            <p className="text-sm text-muted-foreground py-6 text-center">Aucun document.</p>
+            <p className="text-sm text-muted-foreground py-6 text-center">
+              {cherche ? 'Aucun document ne répond à la recherche.' : 'Aucun document.'}
+            </p>
           )}
           {visibles.map(d => (
             <div key={d.id} className={`flex items-center gap-3 rounded-lg border px-3 py-2 ${selection.has(d.id) ? 'border-primary bg-primary/5' : 'border-border'}`}>
@@ -165,6 +302,7 @@ export function DocumentsFournisseurPanel({ fournisseurId, onChange }: PanelProp
                   {d.numero ? ` · n° ${d.numero}` : ''}
                   {d.dateDocument ? ` · ${new Date(d.dateDocument).toLocaleDateString('fr-FR')}` : ''}
                   {d.montantHT != null ? ` · ${d.montantHT.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })} HT` : ''}
+                  {d.lignes && d.lignes.length > 0 ? ` · ${d.lignes.length} ligne${d.lignes.length > 1 ? 's' : ''}` : ''}
                   {` · ${formatTaille(d.fichierTaille)}`}
                 </p>
               </div>

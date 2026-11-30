@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import type { TypeDocument } from './analyseDocument';
+import type { LigneAnalysee, TypeDocument } from './analyseDocument';
 
 /**
  * Mini-GED fournisseurs : les pièces glissées dans l'Analyse (PDF, courriel
@@ -46,6 +46,61 @@ export interface DocumentFournisseur {
   fichierTaille: number;
   fichierMime: string;
   createdAt: string;
+  /**
+   * Lignes produits lues sur le document (migration 20261130120000) : c'est
+   * sur elles que porte la recherche « prix à date » de l'onglet Documents.
+   * `null` = jamais lues (document classé avant, ou ajouté à la main).
+   */
+  lignes: LigneDocFournisseur[] | null;
+}
+
+/** Une ligne d'article d'un document fournisseur, telle que lue par l'analyse. */
+export interface LigneDocFournisseur {
+  reference: string;
+  description: string;
+  quantite?: number;
+  unite?: string;
+  /** Prix unitaire HT NET (remise déduite), celui qu'on paie. */
+  prixUnitaireHT?: number;
+  /** Prix brut / conseillé, avant remise, quand le document l'écrit. */
+  prixConseille?: number;
+  remise?: number;
+}
+
+/** Genres dont les lignes portent des prix d'achat : ce sont eux qu'on fait lire. */
+export const GENRES_A_LIGNES: GenreDocFournisseur[] = ['devis', 'commande', 'bon_livraison', 'facture'];
+
+/** Lignes de l'analyse réduites à ce que la recherche affiche (sans les lignes vides). */
+export function lignesDepuisAnalyse(lignes: LigneAnalysee[] | undefined): LigneDocFournisseur[] {
+  return (lignes ?? [])
+    .filter(l => (l.reference ?? '').trim() || (l.description ?? '').trim())
+    .map(l => ({
+      reference: (l.reference ?? '').trim(),
+      description: (l.description ?? '').trim(),
+      ...(l.quantite != null && Number.isFinite(l.quantite) ? { quantite: l.quantite } : {}),
+      ...(l.unite ? { unite: l.unite } : {}),
+      ...(l.prixUnitaireHT != null ? { prixUnitaireHT: l.prixUnitaireHT } : {}),
+      ...(l.prixConseille != null ? { prixConseille: l.prixConseille } : {}),
+      ...(l.remise ? { remise: l.remise } : {}),
+    }));
+}
+
+/** Texte comparable : minuscules, sans accents, le point et le tiret valent l'espace. */
+export function texteRecherche(s: string): string {
+  return ` ${s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[^a-z0-9,]+/g, ' ').trim()} `;
+}
+
+/**
+ * La ligne répond-elle à la recherche ? Mot à mot : chaque mot tapé doit se
+ * trouver dans la référence ou la désignation (« flowfast 319 » trouve
+ * « FLOWFAST 319 Unpigmented 20 kg »). Fonction PURE.
+ */
+export function ligneCorrespond(l: LigneDocFournisseur, recherche: string): boolean {
+  const mots = texteRecherche(recherche).trim().split(' ').filter(Boolean);
+  if (mots.length === 0) return false;
+  const cible = texteRecherche(`${l.reference} ${l.description}`);
+  return mots.every(m => cible.includes(m));
 }
 
 export const TAILLE_MAX_GED = 25 * 1024 * 1024;
@@ -94,6 +149,7 @@ function depuisLigne(r: any): DocumentFournisseur {
     fichierTaille: Number(r.fichier_taille ?? 0),
     fichierMime: r.fichier_mime ?? '',
     createdAt: r.created_at,
+    lignes: Array.isArray(r.lignes) ? r.lignes : null,
   };
 }
 
@@ -110,6 +166,8 @@ export interface EntreeGed {
   numero?: string;
   dateDocument?: string;
   montantHT?: number;
+  /** Lignes lues par l'analyse ; absentes = document à faire lire plus tard. */
+  lignes?: LigneDocFournisseur[];
 }
 
 /** Range un fichier : téléverse l'original puis écrit la ligne. */
@@ -137,7 +195,8 @@ export async function ajouterDocumentFournisseur(file: File, e: EntreeGed): Prom
     fichier_path: path,
     fichier_taille: file.size,
     fichier_mime: file.type || null,
-  }).select().single();
+    ...(e.lignes ? { lignes: e.lignes } : {}),
+  } as never).select().single();
   if (error) {
     // Pas de fichier orphelin si la ligne n'a pas pu s'écrire.
     await supabase.storage.from(BUCKET).remove([path]);
@@ -152,6 +211,21 @@ export async function annoterDocumentFournisseur(id: string, annotation: string)
   // `annotation` n'est pas encore dans types.ts (non régénéré) : écriture en `as never`.
   const { error } = await table().update({ annotation: annotation.trim() || null } as never).eq('id', id);
   if (error) throw new Error(`Annotation non enregistrée : ${error.message}`);
+  signalerChangement();
+}
+
+/** Enregistre les lignes lues après coup sur un document déjà rangé. */
+export async function enregistrerLignesDocumentFournisseur(
+  id: string, lignes: LigneDocFournisseur[], entete?: { numero?: string; dateDocument?: string; montantHT?: number },
+): Promise<void> {
+  // `lignes` n'est pas encore dans types.ts (non régénéré) : écriture en `as never`.
+  const maj: Record<string, unknown> = { lignes };
+  // L'en-tête lu ne complète que ce qui manquait : une saisie n'est jamais écrasée.
+  if (entete?.numero) maj.numero = entete.numero;
+  if (entete?.dateDocument) maj.date_document = entete.dateDocument;
+  if (entete?.montantHT != null) maj.montant_ht = entete.montantHT;
+  const { error } = await table().update(maj as never).eq('id', id);
+  if (error) throw new Error(`Lignes non enregistrées : ${error.message}`);
   signalerChangement();
 }
 

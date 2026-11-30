@@ -9,7 +9,7 @@ import type { DocumentAnalysis } from '@/lib/analyseDocument';
 import { rapprocherFournisseur } from '@/lib/prixAchatFournisseur';
 import {
   GENRES_DOC_FOURNISSEUR, LIBELLE_GENRE_FOURNISSEUR, ajouterDocumentFournisseur, formatTaille,
-  genreDepuisType, TAILLE_MAX_GED, type GenreDocFournisseur,
+  genreDepuisType, GENRES_A_LIGNES, lignesDepuisAnalyse, TAILLE_MAX_GED, type GenreDocFournisseur,
 } from '@/lib/gedFournisseur';
 
 /**
@@ -60,6 +60,8 @@ export default function ClasserDocumentFournisseur({ fichiers, result, fournisse
           libelle: result.nomPartenaire ?? '',
           dateDocument: result.dateDocument,
           montantHT: result.totalHT,
+          // Les lignes lues gardent les prix du document : la fiche fournisseur les retrouve à la recherche.
+          ...(GENRES_A_LIGNES.includes(genre) ? { lignes: lignesDepuisAnalyse(result.lignes) } : {}),
         });
         ok++;
       } catch (err) {
