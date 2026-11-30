@@ -104,7 +104,7 @@ describe('decouperSelonMotif', () => {
        hors de la bande de messagerie (60-80 cm du hors-tout) → la coupe tombe dans le blanc entre les deux, pas à 50 %. */
     const m = masqueSynthetique(100, 120, [[10, 5, 90, 72], [10, 90, 90, 118]]);
     const p = calculerPochoir({ id: 'a', designation: 'x', largeur: 100, hauteur: 120, quantite: 1, image: 'x' });
-    const d = decouperSelonMotif(p, 10, m)!;
+    const d = decouperSelonMotif(p, 10, m, 'motif')!;
     expect(d.suitMotif).toBe(true);
     expect(d.traverseMotif).toBe(false);
     const ys = d.coupes[0].filter(pt => pt.x >= 25 && pt.x <= 95).map(pt => pt.y);
@@ -118,7 +118,7 @@ describe('decouperSelonMotif', () => {
   it('reste dans la bande de messagerie quand le dessin le permet', () => {
     const m = masqueSynthetique(100, 120, [[10, 5, 90, 55], [10, 66, 90, 118]]);
     const p = calculerPochoir({ id: 'a', designation: 'x', largeur: 100, hauteur: 120, quantite: 1, image: 'x' });
-    const d = decouperSelonMotif(p, 10, m)!;
+    const d = decouperSelonMotif(p, 10, m, 'motif')!;
     expect(d.traverseMotif).toBe(false);
     expect(d.horsMessagerie).toBe(false);
     for (const x of d.pieces) expect(x.h).toBeLessThanOrEqual(80);
@@ -127,11 +127,37 @@ describe('decouperSelonMotif', () => {
   it('cycliste 100 × 120 : la coupe ne tranche pas le dessin, roues et cycliste séparés', () => {
     const m = masqueDe('Pochoir-Cycliste.png');
     const p = calculerPochoir({ id: 'c', designation: 'Pochoir cycliste', largeur: 100, hauteur: 120, quantite: 1, image: 'x' });
-    const d = decouperSelonMotif(p, 10, m)!;
+    const d = decouperSelonMotif(p, 10, m, 'motif')!;
     expect(d.suitMotif).toBe(true);
     expect(d.traverseMotif).toBe(false);
     expect(d.pieces).toHaveLength(2);
     expect(d.tenons.length).toBeGreaterThanOrEqual(2);
     expect(noteDecoupe(d)).toMatch(/entre les éléments du dessin/);
+  });
+
+  it('par défaut : coupe droite haut / bas, à la hauteur qui touche le moins le dessin', () => {
+    /* Gap entre les éléments à 64-70 cm du hors-tout (54-60 du motif + 10) :
+       la coupe droite s'y place, dans la bande 60-80. */
+    const m = masqueSynthetique(100, 120, [[10, 5, 90, 54], [10, 60, 90, 118]]);
+    const p = calculerPochoir({ id: 'a', designation: 'x', largeur: 100, hauteur: 120, quantite: 1, image: 'x' });
+    const d = decouperSelonMotif(p, 10, m)!;
+    expect(d.suitMotif).toBe(false);
+    expect(d.coupes).toHaveLength(1);
+    const [a, b] = d.coupes[0];
+    expect(a.y).toBe(b.y);
+    expect(a.y).toBeGreaterThanOrEqual(65);
+    expect(a.y).toBeLessThanOrEqual(69);
+    expect(d.traverseMotif).toBe(false);
+    expect(d.horsMessagerie).toBe(false);
+    expect(d.pieces.map(x => x.h).reduce((s, h) => s + h, 0)).toBe(140);
+  });
+
+  it('cycliste 80 × 128 en coupe droite : deux pièces en messagerie', () => {
+    const m = masqueDe('Pochoir-Cycliste.png');
+    const p = calculerPochoir({ id: 'c', designation: 'Pochoir cycliste', largeur: 80, hauteur: 128, quantite: 1, image: 'x' });
+    const d = decouperSelonMotif(p, 10, m)!;
+    expect(d.coupes[0][0].y).toBe(d.coupes[0][1].y);
+    expect(d.horsMessagerie).toBe(false);
+    expect(d.tenons.length).toBeGreaterThanOrEqual(2);
   });
 });

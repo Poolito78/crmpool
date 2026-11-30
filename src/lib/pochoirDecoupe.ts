@@ -5,12 +5,18 @@
  * Un pochoir au-delà de 80 × 120 cm se livre en pièces (`decouperPieces`,
  * `pochoirAlu.ts`). Une coupe droite au milieu tranchait le dessin : le
  * cycliste coupé à la taille, deux demi-ouvertures à raccorder à la peinture.
- * Règle de l'utilisateur : couper ENTRE les éléments du dessin — les deux
- * roues d'un côté, le cycliste de l'autre —, pièces posées l'une contre
- * l'autre et calées par des TENONS (languette d'une pièce dans l'encoche de
- * l'autre) pour qu'on les aligne sans mesurer.
+ * Pièces posées l'une contre l'autre et calées par des TENONS (languette
+ * d'une pièce dans l'encoche de l'autre) pour qu'on les aligne sans mesurer.
  *
- * La coupe se cherche sur la vignette du catalogue (`public/pochoirs/*.png` :
+ * Deux modes (`ModeCoupe`) :
+ *  - `droite` (défaut — règle du 30/11/2026, « revenir à la solution haut /
+ *    bas ») : coupe droite, placée au cm dans la bande de messagerie à la
+ *    hauteur qui tranche le moins le dessin ;
+ *  - `motif` : la coupe contourne les éléments du dessin (cycliste d'un
+ *    côté, roues de l'autre) — pièces imbriquées, souvent hors messagerie.
+ *    Essayé le 30/11, jugé moins pratique ; gardé en option.
+ *
+ * En mode `motif`, la coupe se cherche sur la vignette du catalogue (`public/pochoirs/*.png` :
  * plaque noire, ouvertures blanches), ramenée au centimètre du hors-tout. Un
  * plus court chemin d'un bord à l'autre passe par l'alu (`ajoure` = 0), loin
  * des ouvertures — 2 cm au moins pour que le bord de pièce tienne —, dans la
@@ -52,6 +58,8 @@ export interface Tenon {
   largeur: number;
   saillie: number;
 }
+
+export type ModeCoupe = 'droite' | 'motif';
 
 export interface PieceDecoupee { x: number; y: number; l: number; h: number }
 
@@ -278,7 +286,15 @@ function limitePour(l: number): number {
  * La découpe proposée d'un pochoir trop grand pour la messagerie. `null`
  * quand le pochoir part d'un seul tenant.
  */
-export function decouperSelonMotif(p: PochoirCalcule, fondCm: number, masque?: MasqueMotif | null): DecoupeMotif | null {
+export function decouperSelonMotif(
+  p: PochoirCalcule,
+  fondCm: number,
+  masque?: MasqueMotif | null,
+  /** `droite` (défaut, règle du 30/11/2026) : coupe droite haut / bas, à la
+   *  hauteur qui tranche le moins le dessin ; `motif` : la coupe contourne
+   *  les éléments du dessin. */
+  mode: ModeCoupe = 'droite',
+): DecoupeMotif | null {
   const { nx, ny } = p.decoupe;
   if (nx * ny <= 1 || !(p.htL > 0) || !(p.htH > 0)) return null;
   const grille = grilleDuPochoir(p, fondCm, masque);
@@ -298,10 +314,31 @@ export function decouperSelonMotif(p: PochoirCalcule, fondCm: number, masque?: M
     : (x: number, y: number) => grille.dist[y * grille.W + x];
 
   const traces: Trace[] = [];
+  /* Coupes droites : position en cm de chaque coupe (abscisse ou ordonnée). */
+  const droites: number[] = [];
   let horsMessagerie = false;
-  if (unSens && surDessin) {
-    const limite = limitePour(L);
-    const jeu = n === 2 ? limite - H / 2 : (limite - H / n) / 2;
+  const limite = limitePour(L);
+  const jeu = n === 2 ? limite - H / 2 : (limite - H / n) / 2;
+  if (unSens && surDessin && mode === 'droite') {
+    /* La hauteur de coupe, au cm, dans la bande de messagerie, qui tranche le
+       moins le dessin (puis la plus proche du milieu). */
+    for (let k = 1; k < n; k++) {
+      const nominal = (k * H) / n;
+      let meilleur = nominal, cout = Infinity;
+      const a = Math.ceil(nominal - Math.max(jeu, 0)), b = Math.floor(nominal + Math.max(jeu, 0));
+      for (let y = a; y <= b; y++) {
+        const row = Math.min(GH - 1, Math.max(0, Math.round(y / PAS)));
+        let c = 0;
+        for (let x = 0; x < GW; x++) c += coutCellule(Math.min(dist(x, row), dist(x, Math.max(0, row - 1))));
+        c += 0.01 * Math.abs(y - nominal);
+        if (c < cout) { cout = c; meilleur = y; }
+      }
+      droites.push(meilleur);
+      const row = Math.min(GH - 1, Math.round(meilleur / PAS));
+      const cellules: [number, number][] = Array.from({ length: GW }, (_, x) => [x, row] as [number, number]);
+      traces.push({ cellules, traverse: cellules.filter(([x, y]) => dist(x, y) === 0).length });
+    }
+  } else if (unSens && surDessin) {
     for (let k = 1; k < n; k++) {
       const nominal = (k * H) / n / PAS - 0.5;
       const dansBande = jeu >= 0 ? tracer(GW, GH, dist, nominal, nominal - jeu / PAS, nominal + jeu / PAS) : null;
@@ -332,13 +369,15 @@ export function decouperSelonMotif(p: PochoirCalcule, fondCm: number, masque?: M
       if (t) traces.push(t);
     }
   }
-  const suitMotif = traces.length === n - 1 && unSens && surDessin;
+  const suitMotif = mode === 'motif' && traces.length === n - 1 && unSens && surDessin;
 
   /* Coupes en cm (repère du pochoir). */
   const toCm = (pt: PointCm): PointCm => (vertical ? { x: pt.y, y: pt.x } : pt);
   let coupes: PointCm[][];
   if (suitMotif) {
     coupes = traces.map(t => polyligne(t, L).map(toCm));
+  } else if (droites.length) {
+    coupes = droites.map(v => (vertical ? [{ x: v, y: 0 }, { x: v, y: p.htH }] : [{ x: 0, y: v }, { x: p.htL, y: v }]));
   } else {
     coupes = [];
     for (let i = 1; i < nx; i++) coupes.push([{ x: i * p.decoupe.l, y: 0 }, { x: i * p.decoupe.l, y: p.htH }]);
@@ -360,13 +399,19 @@ export function decouperSelonMotif(p: PochoirCalcule, fondCm: number, masque?: M
         : { x: 0, y: debut, l: p.htL, h: finC - debut });
     }
     horsMessagerie = pieces.some(x => !passeMessagerie(x.l, x.h));
+  } else if (droites.length) {
+    const bornes = [0, ...droites, H];
+    pieces = bornes.slice(1).map((fin, k) => (vertical
+      ? { x: bornes[k], y: 0, l: fin - bornes[k], h: p.htH }
+      : { x: 0, y: bornes[k], l: p.htL, h: fin - bornes[k] }));
+    horsMessagerie = pieces.some(x => !passeMessagerie(x.l, x.h));
   } else {
     pieces = [];
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       pieces.push({ x: i * p.decoupe.l, y: j * p.decoupe.h, l: p.decoupe.l, h: p.decoupe.h });
     }
   }
-  const traverse = suitMotif ? traces.reduce((s, t) => s + t.traverse, 0) : (surDessin ? coupes.some(c => croiseOuverture(c, grille)) ? 1 : 0 : 0);
+  const traverse = suitMotif || droites.length ? traces.reduce((s, t) => s + t.traverse, 0) : (surDessin ? coupes.some(c => croiseOuverture(c, grille)) ? 1 : 0 : 0);
 
   /* Tenons : aux deux bouts de chaque coupe, dans le fond tournant ; un de
      plus au milieu d'une longue coupe, sur un palier d'alu. */
@@ -382,7 +427,7 @@ export function decouperSelonMotif(p: PochoirCalcule, fondCm: number, masque?: M
       const pt = pointSur(c, t, horiz);
       if (pt) tenons.push({ ...pt, sens, largeur: largeurT, saillie: saillieT });
     }
-    if (long > 80 && suitMotif) {
+    if (long > 80 && traces[k]) {
       const cells = traces[k].cellules;
       const milieu = cells.length / 2;
       let meilleur = -1, ecart = Infinity;
@@ -410,6 +455,9 @@ export function decouperSelonMotif(p: PochoirCalcule, fondCm: number, masque?: M
       + ' Coupe à valider avec AFC.';
   } else if (suitMotif) {
     texte = `Hors-tout ${nf(p.htL)} × ${nf(p.htH)} cm au-delà de 80 × 120 : découpé en ${nb} pièces de ${formats} cm, ${tenons.length} tenons de calage. ⚠️ Aucune coupe ne passe entre les éléments du dessin : elle traverse le motif au plus court — raccord à valider avec AFC.`;
+  } else if (droites.length) {
+    texte = `Hors-tout ${nf(p.htL)} × ${nf(p.htH)} cm au-delà de 80 × 120 : découpé en ${nb} pièces de ${formats} cm (coupe droite à la hauteur qui touche le moins le dessin), ${tenons.length} tenons de calage.`
+      + (traverse > 0 ? ' La coupe traverse le motif : raccord à valider avec AFC.' : ' La coupe ne touche pas le dessin.');
   } else {
     texte = `Hors-tout ${nf(p.htL)} × ${nf(p.htH)} cm au-delà de 80 × 120 : découpé en ${nb} pièces de ${formats} cm, ${tenons.length} tenons de calage dans le fond tournant.`
       + (masque === undefined || !surDessin ? ' Sans dessin du motif, coupe droite : la faire passer entre les éléments du dessin avec AFC.' : ' Coupe droite : la faire passer entre les éléments du dessin avec AFC.');

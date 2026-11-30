@@ -88,6 +88,8 @@ export interface PochoirSaisi {
   image?: string;
   /** Découper en pièces transportables quand le hors-tout dépasse 80 × 120. */
   decouper?: boolean;
+  /** Tracé de la découpe en pièces (`pochoirDecoupe.ts`) : droite par défaut. */
+  coupe?: 'droite' | 'motif';
 }
 
 export interface Decoupe {

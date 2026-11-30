@@ -178,7 +178,7 @@ export default function PochoirsAlu() {
   const decoupes = useMemo(() => {
     const r = new Map<string, DecoupeMotif>();
     for (const p of chiffrage?.pochoirs ?? []) {
-      const d = decouperSelonMotif(p, fondTournantMm / 10, p.image ? masques.get(p.image) : null);
+      const d = decouperSelonMotif(p, fondTournantMm / 10, p.image ? masques.get(p.image) : null, p.coupe ?? 'droite');
       if (d) r.set(p.id, d);
     }
     return r;
@@ -389,6 +389,16 @@ export default function PochoirsAlu() {
                   ) : null;
                 })()}
                 <SchemaPochoir p={p} fondCm={fondTournantMm / 10} dm={decoupes.get(p.id)} />
+                {decoupes.has(p.id) && p.image && (
+                  <div className="flex items-center gap-1 text-xs">
+                    <span className="text-muted-foreground mr-1">Coupe :</span>
+                    {([['droite', 'Droite haut / bas'], ['motif', 'Suivre le motif']] as const).map(([v, l]) => (
+                      <Button key={v} size="sm" className="h-6 px-2 text-xs"
+                              variant={(p.coupe ?? 'droite') === v ? 'default' : 'outline'}
+                              onClick={() => maj(p.id, { coupe: v })}>{l}</Button>
+                    ))}
+                  </div>
+                )}
                 {alertesDe(p).map(a => (
                   <div key={a} className="flex gap-1.5 text-xs text-amber-800 dark:text-amber-300">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" /> <span>{a}</span>
