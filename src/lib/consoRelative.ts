@@ -157,6 +157,43 @@ export function libelleDosage(r: Pick<ConsoRelative, 'pct' | 'mode'>): string {
   return r.mode === 'coef' ? `× ${n(r.pct / 100)}` : `${n(r.pct)} %`;
 }
 
+const kgTexte = (x: number) => `${String(Math.round(x * 100) / 100).replace('.', ',')} kg`;
+
+/**
+ * LA PHRASE DE DOSAGE, en note sous l'article (règle du 30/11) : le bouton
+ * affiche « ×2 », la note dit sur quoi et combien — elle part au PDF et chez
+ * Odoo avec la ligne.
+ *   « Dosage : × 2 le poids de FLOWFAST 215 Flexible Binder (20 kg), soit 45 kg × 2 = 90 kg »
+ *   « Dosage : 10 % du poids de FLOWFAST 319 (20 kg), soit 10 % de 50 kg = 5 kg »
+ * Aucune source retenue : rien (on n'écrit pas un dosage de rien).
+ */
+export function phraseDosage(r: Pick<ConsoRelative, 'pct' | 'mode'>, calc: CalculConsoRelative): string {
+  const retenues = calc.sources.filter(s => s.retenue);
+  if (!retenues.length || !(calc.kgSources > 0)) return '';
+  const noms = [...new Set(retenues.map(s => (s.ligne.description || '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean))];
+  const de = noms.length ? ` de ${noms.join(' + ')}` : ' des lignes retenues';
+  const dose = libelleDosage(r);
+  return r.mode === 'coef'
+    ? `Dosage : ${dose} le poids${de}, soit ${kgTexte(calc.kgSources)} ${dose} = ${kgTexte(calc.kg)}`
+    : `Dosage : ${dose} du poids${de}, soit ${dose} de ${kgTexte(calc.kgSources)} = ${kgTexte(calc.kg)}`;
+}
+
+/**
+ * La note de la ligne avec sa phrase de dosage à jour. Le texte saisi à la
+ * main n'est JAMAIS touché : l'ancienne phrase (`ancienne`, celle que l'appli
+ * avait écrite) est remplacée à sa place si elle y est encore, sinon la
+ * nouvelle s'ajoute à la ligne suivante. `nouvelle` vide = dosage retiré :
+ * l'ancienne phrase s'efface, le reste demeure.
+ */
+export function noteAvecDosage(note: string | undefined, ancienne: string | undefined, nouvelle: string): { note?: string; noteDosage?: string } {
+  let texte = note || '';
+  const avait = !!ancienne && texte.includes(ancienne);
+  if (avait) texte = texte.replace(ancienne!, nouvelle);
+  else if (nouvelle) texte = texte.trim() ? `${texte.replace(/\s+$/, '')}\n${nouvelle}` : nouvelle;
+  texte = texte.replace(/\n{2,}/g, '\n').replace(/^\n+|\n+$/g, '');
+  return { ...(texte ? { note: texte } : {}), ...(nouvelle ? { noteDosage: nouvelle } : {}) };
+}
+
 /** Coche ou décoche une source : retenue d'office, on la retire des exclus ; sinon on l'ajoute aux inclus (et inversement). */
 export function basculerSource(r: ConsoRelative, s: Pick<SourceConso, 'ligne' | 'parDefaut'>, coche: boolean): ConsoRelative {
   const inclus = new Set(r.inclus ?? []);

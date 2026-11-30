@@ -929,6 +929,12 @@ export interface LigneDevis {
    */
   consoRelative?: { pct: number; mode?: 'coef'; produits?: string[]; inclus?: string[]; exclus?: string[] };
   /**
+   * La phrase de dosage que l'appli a écrite dans `note` (« Dosage : × 2 le
+   * poids de … »). Elle permet de la remplacer quand le dosage change, sans
+   * jamais toucher au reste de la note saisi à la main (`noteAvecDosage`).
+   */
+  noteDosage?: string;
+  /**
    * Ligne à variante composée DÉPLIÉE : l'éditeur montre ses composants un par
    * un, et le devis (aperçu, PDF) les détaille sous la ligne. Repliée (absent),
    * elle reste une seule ligne. Les prix forcés du détail vivent dans

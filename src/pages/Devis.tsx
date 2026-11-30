@@ -58,7 +58,7 @@ import {
 import VarianteCompoDialog from '@/components/VarianteCompoDialog';
 import EpaisseurInput from '@/components/EpaisseurInput';
 import ConsoRelativePopover from '@/components/ConsoRelativePopover';
-import { calculerConsoRelative, libelleDosage } from '@/lib/consoRelative';
+import { calculerConsoRelative, libelleDosage, noteAvecDosage, phraseDosage } from '@/lib/consoRelative';
 import {
   ajoutsCharge, calculerDosage, consoGranulat, consoMlEpaisseur, consoProduitRatio, copierLignes, dosagePourRatio, ratioRetenu, epaisseurMinimale, kgGranulat, libelleGranulat, libelleGranulatAuto, palierPour, quantiteGranulat, usageEpaisseur,
   type AjoutDosage,
@@ -1658,6 +1658,12 @@ export default function Devis() {
           suite = { ...suite, quantite: q, ...(q > 0 ? { prixUnitaireHT: prixConserve(l, getPrixLigne(art, q, l.variantesChoisies, estRev)) } : {}) };
         }
       }
+      /* La phrase de dosage suit, en note sous l'article (le texte saisi reste). */
+      const phrase = phraseDosage(l.consoRelative, calc);
+      if (phrase !== (l.noteDosage || '') || (phrase && !(l.note || '').includes(phrase))) {
+        const { note: _n, noteDosage: _d, ...sansNote } = suite;
+        suite = { ...sansNote, ...noteAvecDosage(l.note, l.noteDosage, phrase) };
+      }
       if (suite !== l) change = true;
       return suite;
     });
@@ -1681,8 +1687,9 @@ export default function Devis() {
       const out = prev.map(l => {
         if (l.id !== id) return l;
         if (r) return { ...l, consoRelative: r, ...(l.qteMode === 'manuel' ? { qteMode: 'surface' as const } : {}) };
-        const { consoRelative: _r, ...reste } = l;
-        return reste;
+        /* Dosage retiré : sa phrase quitte la note, le texte saisi reste. */
+        const { consoRelative: _r, note: _n, noteDosage: _d, ...reste } = l;
+        return { ...reste, ...noteAvecDosage(l.note, l.noteDosage, '') };
       });
       return r ? recalcConsoRelative(out) : out;
     });
