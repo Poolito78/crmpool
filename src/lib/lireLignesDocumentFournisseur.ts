@@ -82,19 +82,42 @@ export async function lireLignesDocumentFournisseur(d: DocumentFournisseur): Pro
     texte = coupeSignatures(texte);
   }
 
-  let analyse: DocumentAnalysis;
+  /* Un PDF illisible est ÉCARTÉ, pas fatal. Les .msg « RE_ … » portent le
+     mail d'origine en pièce jointe : la lecture structurée ne le voit pas, le
+     balayage de secours y trouve un PDF éparpillé dans les secteurs du
+     conteneur et le recolle tronqué — pdf.js répond « Invalid PDF structure »
+     (4 tarifs Tremco le 30/11). Le texte du mail reste alors lu. */
+  const lisibles: { name: string; buffer: ArrayBuffer; pages: string[] }[] = [];
+  for (const p of pdfs) {
+    try {
+      lisibles.push({ ...p, pages: await extrairePagesPDF(p.buffer.slice(0)) });
+    } catch (err) {
+      console.warn(`[lecture lignes] ${p.name} écarté (PDF illisible) :`, err);
+    }
+  }
+
+  let analyse: DocumentAnalysis | null = null;
   let source = texte;
-  if (pdfs.length > 0) {
-    const pages = await Promise.all(pdfs.map(async p => ({ name: p.name, pages: await extrairePagesPDF(p.buffer.slice(0)) })));
-    const i = Math.max(0, choisirPdfPrincipal(pages));
-    source = [texte, ...pages[i].pages].join('\n');
-    analyse = await analyserDocument(
-      { type: 'pdf', buffer: pdfs[i].buffer.slice(0), texteSupplementaire: texte || undefined },
-      apiKey, openrouterKey, type);
-  } else if (texte.trim()) {
+  if (lisibles.length > 0) {
+    const i = Math.max(0, choisirPdfPrincipal(lisibles));
+    try {
+      analyse = await analyserDocument(
+        { type: 'pdf', buffer: lisibles[i].buffer.slice(0), texteSupplementaire: texte || undefined },
+        apiKey, openrouterKey, type);
+      source = [texte, ...lisibles[i].pages].join('\n');
+    } catch (err) {
+      // Le PDF s'ouvrait mais ne se lit pas : le texte du mail prend le relais, s'il y en a.
+      if (!texte.trim()) throw err;
+      console.warn(`[lecture lignes] ${lisibles[i].name} non lu, repli sur le texte du mail :`, err);
+    }
+  }
+  if (!analyse) {
+    if (!texte.trim()) {
+      throw new Error(pdfs.length > lisibles.length
+        ? 'pièce jointe PDF illisible et mail sans texte.'
+        : 'aucun texte lisible.');
+    }
     analyse = await analyserDocument({ type: 'text', texte }, apiKey, openrouterKey, type);
-  } else {
-    throw new Error(`${file.name} : aucun texte lisible.`);
   }
   // « 1 160,57 € » lu 160,57 : le texte source rend le montant entier.
   redresserMilliers(analyse, source);
