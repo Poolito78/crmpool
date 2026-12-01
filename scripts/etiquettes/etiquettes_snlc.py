@@ -6,9 +6,12 @@ tableau, case rouge, pictogramme et mentions de danger restent ceux du modèle.
 Règles reprises des étiquettes existantes / de SNLC_etiquettes.xlsx :
 - kit = 2 m² par kg de résine (2,5 kg → 5 m²) ;
 - charge SNL Concrete = 0,504 × résine ;
-- Catalyst C2 = % × résine, arrondi par défaut (FLOOR du classeur) — au
-  dixième de gramme sous 10 g, sinon au gramme ;
-- pigments = 10 % de la résine (règle du calculateur Flowfast) ;
+- Catalyst C2 = % × résine, arrondi par défaut au gramme (FLOOR du
+  classeur) ; dès que cet arrondi retire PLUS DE 5 % de la dose, elle
+  s'écrit au dixième de gramme (règle du 01/12/2026) — 12,75 g ne devient
+  pas 12 g ;
+- pigments = 10 % de la résine (règle du 01/12/2026 : les 0,2 kg pour
+  2,5 kg de l'ancienne SNLC_1, soit 8 %, étaient une erreur) ;
 - poids du kit = résine + charge + pigments, 2 décimales.
 """
 import sys
@@ -28,11 +31,14 @@ NBSP = ' '
 TEMPERATURES = [Decimal(x) for x in ('0.01', '0.01', '0.012', '0.015', '0.018', '0.0225', '0.0255', '0.03', '0.04')]
 LIGNES_TABLE = [83.24, 95.14, 107.03, 118.93, 130.83, 142.72, 154.62, 166.52, 178.41]
 
-KITS = [  # code, résine (kg)
+KITS = [  # nom du fichier, résine (kg)
     ('SNLC-025', Decimal('0.25')),
     ('SNLC-05', Decimal('0.5')),
     ('SNLC-1', Decimal('1')),
+    ('SNLC_1', Decimal('2.5')),  # SNLC1 1,26 kg : refaite à 10 % de pigments
 ]
+# Le modèle est la SNLC_1 d'origine (WeasyPrint) : la passer en premier
+# argument depuis une copie, la SNLC_1 du dossier étant elle-même refaite.
 
 
 def fr(x: Decimal, dec: int | None = None) -> str:
@@ -42,10 +48,11 @@ def fr(x: Decimal, dec: int | None = None) -> str:
 
 def grammes(pct: Decimal, resine: Decimal) -> str:
     g = pct * resine * 1000
-    if g < 10:
-        g = (g * 10).to_integral_value(ROUND_FLOOR) / 10
-        return fr(g) + ' g' if g != g.to_integral_value() else fr(g.to_integral_value()) + ' g'
-    return fr(g.to_integral_value(ROUND_FLOOR)) + ' g'
+    entier = g.to_integral_value(ROUND_FLOOR)
+    if (g - entier) / g <= Decimal('0.05'):
+        return fr(entier) + ' g'
+    precis = (g * 10).to_integral_value(ROUND_FLOOR) / 10
+    return fr(precis.normalize()) + ' g'
 
 
 def largeur(segments, taille):
@@ -133,7 +140,8 @@ def etiquette(code, resine):
         print(f'  {code} : composition en corps {corps} au lieu de 8')
 
     sortie = SORTIE / f'{code}.pdf'
-    doc.save(sortie, garbage=3, deflate=True)
+    doc.subset_fonts()  # sans quoi les trois DejaVu entières font 1,2 Mo
+    doc.save(sortie, garbage=4, deflate=True)
     doc[0].get_pixmap(dpi=200).save(SORTIE / f'{code}.png')
     print(sortie, [s for s in page.get_text().splitlines()[:5]])
 
