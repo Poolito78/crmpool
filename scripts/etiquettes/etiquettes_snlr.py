@@ -72,22 +72,24 @@ def largeur(segs, taille):
 
 
 def couper(segs, taille):
-    mots = []
+    """Coupe aux espaces seulement : un mot peut changer de couleur sans se
+    couper (« (2 × 5,825 kg » : la parenthèse restait seule en fin de ligne)."""
+    mots = [[]]  # un mot = liste de morceaux (texte, police, couleur)
     for t, f, c in segs:
         for i, m in enumerate(t.split(' ')):
-            if i and mots:
-                mots.append((' ', f, c))
+            if i:
+                mots.append([])
             if m:
-                mots.append((m, f, c))
+                mots[-1].append((m, f, c))
+    mots = [m for m in mots if m]
     lignes, cour = [], []
     for m in mots:
-        if m[0] != ' ' and cour and largeur(cour + [m], taille) > LARGEUR_TEXTE:
-            while cour and cour[-1][0] == ' ':
-                cour.pop()
+        essai = cour + ([(' ',) + m[0][1:]] if cour else []) + m
+        if cour and largeur(essai, taille) > LARGEUR_TEXTE:
             lignes.append(cour)
-            cour = [m]
-        elif not (m[0] == ' ' and not cour):
-            cour.append(m)
+            cour = list(m)
+        else:
+            cour = essai
     lignes.append(cour)
     return lignes
 
@@ -122,9 +124,15 @@ def etiquette(fichier, titre, sous_titre, resine, kit, picto):
     if corps_titre != 10.0:
         print(f'  {fichier} : titre en corps {corps_titre} au lieu de 10')
     ecrire(page, titre, y, corps_titre, CENTRE)
-    for ligne in couper(sous_titre, 8.3):
+    for corps_st in (8.3, 8.1, 7.9, 7.7, 7.5):  # sous-titre sur deux lignes au plus
+        lignes_st = couper(sous_titre, corps_st)
+        if len(lignes_st) <= 2:
+            break
+    if corps_st != 8.3:
+        print(f'  {fichier} : sous-titre en corps {corps_st} au lieu de 8,3')
+    for ligne in lignes_st:
         y += 10.81 if y == 21.64 else 9.66
-        ecrire(page, ligne, y, 8.3, CENTRE)
+        ecrire(page, ligne, y, corps_st, CENTRE)
     haut_filet = y + 3.46
     remplir((INT_G, haut_filet, INT_D, haut_filet + 1.2), NOIR)
 
@@ -222,16 +230,19 @@ def standard(fichier, charge, resine):
     total = resine + charge + resine / 10
     surface = (total / CONSO_ROAD * 10).to_integral_value(ROUND_FLOOR) / 10
     etiquette(fichier, titre('', f'SNLR {fr(charge)} kg'),
-              [(f'Kit {fr(surface)} m² (', 'B', NOIR), (f'{fr(charge)} kg', 'B', ROUGE),
+              [(f'Kit {fr(surface)} m² (', 'B', NOIR), (f'{fr(charge)}{NBSP}kg', 'B', ROUGE),
                (f' SNL Road / {fr(resine)} kg Flowfast 319 Unp.)', 'B', NOIR)], resine,
               f'kit ≈ {fr(total, 2)} kg{NBSP}: (a) {fr(resine)} kg Flowfast 319 Unpigmented'
               f' + (B) {fr(charge)} kg SNL Road + (c) {fr(resine / 10)} kg Pigments', PICTO)
 
 
 def formule(fichier, code, libelle):
-    """SNLR AD / T : 2 sacs de 5,825 kg pour 10 kg de résine."""
+    """SNLR AD / T : 2 sacs de 5,825 kg pour 10 kg de résine. Surface à
+    1 kg/m² comme le Road standard (règle du 01/12/2026) : 22,65 kg → 22,6 m²."""
+    surface = (Decimal('22.65') / CONSO_ROAD * 10).to_integral_value(ROUND_FLOOR) / 10
     etiquette(fichier, titre(f' {code}', f'SNLR {code} 5,825 kg'),
-              [(f'{libelle} (2 sacs pour 10 kg de Flowfast 319 Unp.)', 'B', NOIR)], Decimal(10),
+              [(f'{libelle} · Kit {fr(surface)} m² (', 'B', NOIR), (f'2{NBSP}×{NBSP}5,825{NBSP}kg', 'B', ROUGE),  # insécable : « 2 × » restait seul en fin de ligne
+               (f' SNL Road {code} / 10 kg Flowfast 319 Unp.)', 'B', NOIR)], Decimal(10),
               f'kit ≈ 22,65 kg{NBSP}: (a) 10 kg Flowfast 319 Unpigmented + (B) 2 × 5,825 kg SNL Road {code}'
               f' + (c) 2 × 0,5 kg Pigments', PICTO)
 
