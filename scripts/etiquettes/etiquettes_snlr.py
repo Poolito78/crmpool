@@ -210,12 +210,20 @@ def titre(nom, sac):
     return [('Flowfast', 'BO', ROUGE), (f' 319 Road{nom} ({sac}) (B)', 'BO', NOIR)]
 
 
+CONSO_ROAD = Decimal(1)  # kg de mélange par m² : règle du calculateur Flowfast (Road)
+
+
 def standard(fichier, charge, resine):
-    """Sac SNLR : charge = 1,165 × résine, pigments 10 %."""
+    """Sac SNLR : charge = 1,165 × résine, pigments 10 %. La surface du kit
+    (règle du 01/12/2026, comme « Kit 5 m² » des SNLC) = mélange ÷ 1 kg/m²,
+    arrondie au dixième INFÉRIEUR : l'étiquette ne promet pas plus que le
+    kit ne couvre."""
     charge, resine = Decimal(charge), Decimal(resine)
     total = resine + charge + resine / 10
+    surface = (total / CONSO_ROAD * 10).to_integral_value(ROUND_FLOOR) / 10
     etiquette(fichier, titre('', f'SNLR {fr(charge)} kg'),
-              [(f'(1 sac pour {fr(resine)} kg de Flowfast 319 Unpigmented)', 'B', NOIR)], resine,
+              [(f'Kit {fr(surface)} m² (', 'B', NOIR), (f'{fr(charge)} kg', 'B', ROUGE),
+               (f' SNL Road / {fr(resine)} kg Flowfast 319 Unp.)', 'B', NOIR)], resine,
               f'kit ≈ {fr(total, 2)} kg{NBSP}: (a) {fr(resine)} kg Flowfast 319 Unpigmented'
               f' + (B) {fr(charge)} kg SNL Road + (c) {fr(resine / 10)} kg Pigments', PICTO)
 
