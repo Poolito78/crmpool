@@ -341,16 +341,47 @@ export default function CRMLayout({ pages }: { pages: React.ReactNode }) {
   const compteurDepot = useRef(0);
   const glisserInterne = useRef(false);
 
+  /* LE VOILE DOIT TOMBER QUOI QU'IL ARRIVE. Une zone de dépôt propre à une
+   * page (images de la fiche produit) arrête la propagation de son drop et de
+   * son dragleave : la coquille ne voyait jamais la fin du glisser, le
+   * compteur restait au-dessus de zéro et le voile « Déposez pour analyser »
+   * restait affiché, sourd aux clics puisqu'il laisse passer le pointeur.
+   * On écoute donc la fin au niveau du document, en phase de capture — avant
+   * tout `stopPropagation` de React — et un clic, un mouvement de souris ou
+   * Échap le retirent aussi : aucun de ces gestes n'a lieu pendant un glisser. */
+  const fermerVoile = () => {
+    compteurDepot.current = 0;
+    setSurvolDepot(false);
+    setZoneDepot(undefined);
+  };
+
   useEffect(() => {
     const debut = () => { glisserInterne.current = true; };
-    const fin = () => { glisserInterne.current = false; };
+    const fin = () => { glisserInterne.current = false; fermerVoile(); };
+    /* Sortie de la fenêtre : `relatedTarget` nul ET pointeur au bord (Safari
+     * laisse `relatedTarget` nul même entre deux éléments). */
+    const sortie = (e: DragEvent) => {
+      if (e.relatedTarget) return;
+      const { clientX: x, clientY: y } = e;
+      if (x <= 0 || y <= 0 || x >= window.innerWidth || y >= window.innerHeight) fermerVoile();
+    };
+    const geste = () => fermerVoile();
+    const touche = (e: KeyboardEvent) => { if (e.key === 'Escape') fermerVoile(); };
     document.addEventListener('dragstart', debut, true);
     document.addEventListener('dragend', fin, true);
     document.addEventListener('drop', fin, true);
+    document.addEventListener('dragleave', sortie, true);
+    document.addEventListener('pointerdown', geste, true);
+    document.addEventListener('mousemove', geste, true);
+    document.addEventListener('keydown', touche, true);
     return () => {
       document.removeEventListener('dragstart', debut, true);
       document.removeEventListener('dragend', fin, true);
       document.removeEventListener('drop', fin, true);
+      document.removeEventListener('dragleave', sortie, true);
+      document.removeEventListener('pointerdown', geste, true);
+      document.removeEventListener('mousemove', geste, true);
+      document.removeEventListener('keydown', touche, true);
     };
   }, []);
 
