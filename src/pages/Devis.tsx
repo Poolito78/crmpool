@@ -5120,6 +5120,12 @@ export default function Devis() {
                     const repartCata = estCata ? repartitionCatalyse(lignes) : null;
                     const calcCata = estCata && tempCata != null
                       ? (repartCata?.calc ?? calculerCatalyse(lignesResineConsommee(lignes, produits, surfaceGlobaleM2, uniteSurface), id => produitParId(produits, id), tempCata, undefined)) : null;
+                    /* Kilos de catalyseur CONSOMMÉS au chantier (dosés sur la résine posée) : ce que la ligne
+                       affiche en conso et en « ↳ kg chantier », et ce que compte son coût chantier
+                       (`coutCatalyseConsommee`). `null` si une résine reste à vérifier : on ne devine pas. */
+                    const kgCataChantier = calcCata && calcCata.resines.length > 0 && calcCata.aVerifier.length === 0
+                      ? calcCata.kgCatalyseur : null;
+                    const kgChantierLigne = kgCataChantier ?? kgReel;
                     const temperatureEl = estCata ? (
                       <div className="shrink-0 w-[96px]">
                         <span className="text-xs truncate block text-muted-foreground">T° chantier °C</span>
@@ -5396,7 +5402,13 @@ export default function Devis() {
                                       ? (prod?.consommationMl == null && l.consommationMl == null ? "Pas de conso. au ml sur la fiche article : la quantité n'est pas calculée" : undefined)
                                       : 'Ligne au m² : cette conso au ml est gardée, elle comptera si la ligne passe au mètre linéaire'} />
                                 ),
-                                conso: (
+                                conso: kgCataChantier != null ? (
+                                  /* Catalyseur : sa conso est un RÉSULTAT — kg dosés sur la résine consommée
+                                     ÷ surface. Lecture seule : la saisir ne changerait ni la quantité ni le coût. */
+                                  <Input readOnly className="h-8 text-sm bg-muted/50"
+                                    value={surfaceVal > 0 ? String(Math.round(kgCataChantier / surfaceVal * 1000) / 1000).replace('.', ',') : '—'}
+                                    title={`Calculée : ${String(kgCataChantier).replace('.', ',')} kg de Catalyst dosés sur la résine consommée au chantier${surfaceVal > 0 ? ` ÷ ${String(surfaceVal).replace('.', ',')} ${uniteLigne === 'ml' ? 'ml' : 'm²'}` : ''}`} />
+                                ) : (
                                   <div className="flex items-center gap-0.5">
                                     <InputNombre value={consoCellM2 ? (l.consommation ?? (couvM2 ? (consoPourSurface(prod, l.consommation, 'm2') ?? undefined) : prod?.consommation)) : (l.consommationMl ?? prod?.consommationMl)} onFocus={e => e.target.select()}
                                       onChange={v => appliquerConso(v, undefined, consoCellM2 ? 'm2' : 'ml')}
@@ -5858,7 +5870,8 @@ ${dosage.source}` : ''}`}>
                                     </span>
                                   );
                                 })()}
-                                {kgReel !== null && (() => {
+                                {kgChantierLigne !== null && (() => {
+                                  const kgReel = kgChantierLigne;
                                   const poidsConditionne = couvertureLigne ? Math.round(l.quantite * couvertureLigne * 100) / 100 : prod?.poids ? Math.round(l.quantite * prod.poids * 100) / 100 : null;
                                   const uniteChantier = couvertureLigne ? 'm²' : 'kg';
                                   const coutLigneChantier = coutChantierLigne(l, produits, surfaceGlobaleM2, uniteSurface, lignes);
