@@ -3111,11 +3111,14 @@ const [contratOdoo, setContratOdoo] = useState<
    * LE RAL D'UNE TEINTE DE PIGMENT (02/12), à préciser : celui saisi à l'écran,
    * sinon celui que la demande écrit (autant de RAL que de couleurs, dans
    * l'ordre), sinon le RAL que les devis réalisés emploient pour cette couleur
-   * (`ralDeCouleur` : jaune → 1023, noir → 9005). `cle` = rang de ligne, ou
-   * « doc » pour le système du document.
+   * (`ralDeCouleur` : jaune → 1023, noir → 9005). `cle` = la case saisie :
+   * « <rang>:<couleur> » pour une ligne, « doc:<zone> » pour une zone du
+   * système du document — DEUX ZONES GRISES ONT CHACUNE LEUR RAL (gris clair,
+   * gris foncé) : une clé par couleur les liait, modifier l'une changeait
+   * l'autre (02/12).
    */
   const ralDeTeinte = useCallback((cle: string, couleur: string, texteLigne?: string): string | undefined => {
-    const saisi = ralTeinte[`${cle}:${couleur}`];
+    const saisi = ralTeinte[cle];
     if (saisi !== undefined) return /^\d{4}$/.test(saisi) ? saisi : undefined;
     if (texteLigne) {
       const couleurs = couleursDansTexte(texteLigne);
@@ -5721,7 +5724,7 @@ const [contratOdoo, setContratOdoo] = useState<
         const quantite = quantiteComposant(i, ls);
         /* Un pigment de couleur prend le RAL de SA couleur (jaune 1023, noir
            9005, à préciser à l'écran) ; le reste, le RAL de la ligne. */
-        const teinte = teinteDemandee(p, ls.couleur ? ralDeTeinte(String(i), ls.couleur, texteDemande(l, i)) : ral);
+        const teinte = teinteDemandee(p, ls.couleur ? ralDeTeinte(`${i}:${ls.couleur}`, ls.couleur, texteDemande(l, i)) : ral);
         if (teinte && !teinte.auNuancier && p) teintesHorsNuancier.add(`${teinte.valeur} — ${designationProduit(p)}`);
         if (teinte?.delai?.tier === 2) teintesTier2.add(`${teinte.valeur} : ${teinte.delai.delai}, minimum ${teinte.delai.minimum}`);
         return {
@@ -5931,7 +5934,7 @@ const [contratOdoo, setContratOdoo] = useState<
         const p = produitDocument(ls);
         /* Le pigment d'une zone prend le RAL de sa couleur, à préciser à l'écran. */
         const couleur = ls.zone?.couleur;
-        const teinte = couleur && estPigment(ls.composant) ? teinteDemandee(p, ralDeTeinte('doc', couleur)) : undefined;
+        const teinte = couleur && estPigment(ls.composant) ? teinteDemandee(p, ralDeTeinte(`doc:${ls.zone!.id}`, couleur)) : undefined;
         return {
           id: generateId(),
           produitId: p?.id,
@@ -7986,8 +7989,8 @@ const [contratOdoo, setContratOdoo] = useState<
                                               {ls.zone && (ls.zone.couleur && estPigment(ls.composant) ? (
                                                 <ChampRalTeinte
                                                   couleur={ls.zone.couleur}
-                                                  ral={ralDeTeinte('doc', ls.zone.couleur)}
-                                                  onChange={v => setRalTeinte(pr => ({ ...pr, [`doc:${ls.zone!.couleur}`]: v }))}
+                                                  ral={ralDeTeinte(`doc:${ls.zone.id}`, ls.zone.couleur)}
+                                                  onChange={v => setRalTeinte(pr => ({ ...pr, [`doc:${ls.zone!.id}`]: v }))}
                                                 />
                                               ) : (
                                                 <span className="shrink-0 rounded bg-primary/10 px-1 text-primary">
@@ -8508,7 +8511,7 @@ const [contratOdoo, setContratOdoo] = useState<
                                                     {ls.couleur && (
                                                       <ChampRalTeinte
                                                         couleur={ls.couleur}
-                                                        ral={ralDeTeinte(String(i), ls.couleur, texteDemande(l, i))}
+                                                        ral={ralDeTeinte(`${i}:${ls.couleur}`, ls.couleur!, texteDemande(l, i))}
                                                         onChange={v => setRalTeinte(pr => ({ ...pr, [`${i}:${ls.couleur}`]: v }))}
                                                       />
                                                     )}
