@@ -191,15 +191,17 @@ function LienFiche({ produit }: { produit: Produit }) {
  * et le RAL proposé (jaune 1023, noir 9005 — ceux des devis réalisés),
  * modifiable. Vide = « RAL ? », la ligne partira sans teinte.
  */
-function ChampRalTeinte({ couleur, ral, onChange }: {
+function ChampRalTeinte({ couleur, ral, onChange, zone }: {
   couleur: string; ral?: string; onChange: (v: string) => void;
+  /** Le nom de la zone, quand deux zones ont la même couleur (gris clair, gris foncé). */
+  zone?: string;
 }) {
   const info = ral ? getRalInfo(`RAL ${ral}`) : undefined;
   return (
     <span className="flex shrink-0 items-center gap-1 rounded bg-primary/10 px-1 text-primary"
-      title={ral ? libelleTeinte(`RAL ${ral}`) ?? `RAL ${ral}` : 'RAL à préciser'}>
+      title={[zone, ral ? libelleTeinte(`RAL ${ral}`) ?? `RAL ${ral}` : 'RAL à préciser'].filter(Boolean).join(' — ')}>
       <span className="h-3 w-3 rounded-full border border-border" style={{ background: info?.hex ?? 'transparent' }} />
-      {couleur} · RAL
+      {zone ? <span className="max-w-[9rem] truncate">{zone}</span> : couleur} · RAL
       <input
         value={ral ?? ''}
         placeholder="?"
@@ -7989,6 +7991,9 @@ const [contratOdoo, setContratOdoo] = useState<
                                               {ls.zone && (ls.zone.couleur && estPigment(ls.composant) ? (
                                                 <ChampRalTeinte
                                                   couleur={ls.zone.couleur}
+                                                  zone={chiffrageDocument.some(x => x.zone && x.zone.id !== ls.zone!.id
+                                                    && x.zone.couleur === ls.zone!.couleur && estPigment(x.composant))
+                                                    ? ls.zone.libelle : undefined}
                                                   ral={ralDeTeinte(`doc:${ls.zone.id}`, ls.zone.couleur)}
                                                   onChange={v => setRalTeinte(pr => ({ ...pr, [`doc:${ls.zone!.id}`]: v }))}
                                                 />
