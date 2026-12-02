@@ -29,7 +29,10 @@ const CONSO_NOTE = /@\s*(\d+(?:[.,]\d+)?)\s*kg\s*\/\s*m/i;
 export const PREFIXE_SYSTEME_DEVIS = 'devis:';
 
 function roleDe(description: string, groupe: string): string {
-  if (/pigment/i.test(description)) return 'pigment';
+  /* Le mot ENTIER : « FLOWFAST 319 … UNPIGMENTED » est la résine de finition,
+     pas un pigment — pris pour tel, il se dédoublait par teinte de zone
+     (Flowfast BC UNI, 02/12/2026). */
+  if (/\bpigments?\b/i.test(description)) return 'pigment';
   if (/catalyst|catalyseur/i.test(description)) return 'catalyseur';
   if (/primaire|primer/i.test(groupe)) return 'primaire';
   return groupe.trim().toLowerCase() || 'base';

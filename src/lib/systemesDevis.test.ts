@@ -131,3 +131,21 @@ describe('un système présent dans la table et dans un devis modèle', () => {
     expect(fusionnerSystemes([ligneTable('Flowfast F1 Mortar', [])], modeles)).toHaveLength(2);
   });
 });
+
+describe('Flowfast BC UNI : la résine « UNPIGMENTED » n\'est pas un pigment (02/12)', () => {
+  const l = (id: string, p: Partial<LigneDevis>): LigneDevis =>
+    ({ id, quantite: 1, unite: 'U', prixUnitaireHT: 0, tva: 20, remise: 0, description: '', ...p }) as LigneDevis;
+  const modele = {
+    id: 'bc', numero: 'SYS - Flowfast BC UNI (3-5 mm)', statut: 'système', systeme: 'Flowfast BC UNI (3-5 mm)',
+    lignes: [
+      l('g', { type: 'groupe', description: 'FInition' }),
+      l('a', { produitId: 'f319', description: 'FLOWFAST 319 FLEXIBLE SEAL UNPIGMENTED (20KG)', consommation: 0.5 }),
+      l('b', { produitId: 'p2', description: 'Pigment poudre micronisé (2 kg)', consommation: 0.08 }),
+    ],
+  } as unknown as Devis;
+
+  it('la résine garde le rôle de son groupe, le pigment est un pigment', () => {
+    const s = systemeDepuisDevis(modele)!;
+    expect(s.composants.map(c => c.role)).toEqual(['finition', 'pigment']);
+  });
+});
