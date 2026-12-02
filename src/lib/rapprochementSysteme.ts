@@ -237,6 +237,28 @@ export function couleurDansTexte(texte: string): string | undefined {
   return m?.[1];
 }
 
+/** Toutes les teintes d'un texte, dans l'ordre : « hachures jaune/noir » → jaune, noir. */
+export function couleursDansTexte(texte: string): string[] {
+  const vues: string[] = [];
+  for (const m of normaliser(texte).matchAll(/\b(jaune|blanc|vert|bleu|rouge|noir|gris|orange)(?:he|e)?s?\b/g)) {
+    if (!vues.includes(m[1])) vues.push(m[1]);
+  }
+  return vues;
+}
+
+/**
+ * DES HACHURES À DEUX TEINTES : « Zonage de sécurité piéton (hachures
+ * jaune/noir) ». Elles se posent de deux façons, au choix du chargé
+ * d'affaires (`ModeHachure`, `zonesDeHachure`) : la première teinte partout
+ * et la seconde par-dessus sur la moitié, ou chacune sur sa moitié. Rien
+ * sans un mot de hachure : « bandes jaunes et blanches » sont deux bandes.
+ */
+export function hachureDansTexte(texte: string): [string, string] | undefined {
+  if (!/\b(hachures?|zebras?|damiers?|rayures?)\b/.test(normaliser(texte))) return undefined;
+  const c = couleursDansTexte(texte);
+  return c.length === 2 ? [c[0], c[1]] : undefined;
+}
+
 /** Les mots d'un tracé : ce qui distingue une zone d'un article. */
 const MOTS_TRACE = /\b(lignes?|bandes?|fleches?|logos?|pictogrammes?|pictos?|marquages?|passages?|zones?|damiers?|chevrons?|bordures?|allees?|cheminements?|zebras?|hachures?|ilots?|aplats?)\b/;
 
@@ -286,6 +308,8 @@ export interface ZoneDemande {
   calcul: string;
   /** La surface est celle d'un rectangle englobant : un maximum. */
   maximum: boolean;
+  /** Hachures à deux teintes, dans l'ordre écrit (`hachureDansTexte`). */
+  hachure?: [string, string];
 }
 
 /**
@@ -314,9 +338,11 @@ export function zoneDeDemande(texte: string, quantite?: number | null, unite?: s
   if (!MOTS_TRACE.test(t)) return undefined;
   const q = quantite && quantite > 0 ? quantite : 1;
   const couleur = couleurDansTexte(t);
+  const hachure = hachureDansTexte(t);
   const fin = (surface: number, bande: boolean, calcul: string, maximum: boolean): ZoneDemande => ({
     surfaceM2: Math.round(surface * 1000) / 1000, bande, calcul, maximum,
     ...(couleur ? { couleur } : {}),
+    ...(hachure ? { hachure } : {}),
   });
 
   const trace = traceDansTexte(t);

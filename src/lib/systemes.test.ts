@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { declinerSysteme, kitsPour, chiffrerZones, composantsPourTeinte, teinteDuComposant, liensFichesSystemes, systemeDuLien, estLienRecap, systemeEstObjet, type Systeme, type SystemeComposant } from './systemes';
+import { declinerSysteme, kitsPour, chiffrerZones, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, liensFichesSystemes, systemeDuLien, estLienRecap, systemeEstObjet, type Systeme, type SystemeComposant } from './systemes';
 
 function composant(p: Partial<SystemeComposant>): SystemeComposant {
   return {
@@ -351,5 +351,69 @@ describe('marquage sur existant : pigment de teinte et bande saisie (02/12)', ()
     expect(par['Flowfast 319 Unpigmented']).toMatchObject({ kits: 7, quantiteKg: 17.5, contenants: 1 });
     expect(par['SNL Concrete (1,255 kg)']).toMatchObject({ quantiteKg: 8.785, contenants: 7 });
     expect(par['Pigment de teinte complémentaire (jaune)']).toMatchObject({ quantiteKg: 3.5, contenants: 7 });
+  });
+});
+
+describe('hachures jaune/noir et phases du devis (02/12)', () => {
+  const c = (p: Partial<SystemeComposant>): SystemeComposant => ({
+    id: p.libelle || 'c', systemeId: 's', ordre: 0, libelle: 'x', role: 'base', obligatoire: true, ...p,
+  } as SystemeComposant);
+  /* Flowfast 319 Concrete, tel qu'en base. */
+  const CONCRETE: Systeme = {
+    id: 's', nom: 'Flowfast 319 Concrete', support: 'béton', actif: true, surfaceKitM2: 5, kitSurfaceMaxM2: 50,
+    composants: [
+      c({ ordre: 1, libelle: 'Primaire Flowfast 107', role: 'primaire', consommation: 0.5 }),
+      c({ ordre: 2, libelle: 'Quartz naturel 0,1-0,3 mm', role: 'saupoudrage', consommation: 0.5 }),
+      c({ ordre: 3, libelle: 'Flowfast 319 Unpigmented', role: 'couche teintée - liant', consommation: 0.5, auKit: true }),
+      c({ ordre: 4, libelle: 'SNL Concrete', role: 'couche teintée - charge', consommation: 0.251, auKit: true }),
+      c({ ordre: 5, libelle: 'Pigments standards', role: 'couche teintée - pigment', consommation: 0.05, auKit: true }),
+      c({ ordre: 6, libelle: 'Pigment jaune', role: 'couche teintée - pigment jaune', consommation: 0.1, auKit: true, obligatoire: false }),
+      c({ ordre: 7, libelle: 'Finition Flowfast 319 Clear', role: 'finition', consommation: 0.15, obligatoire: false }),
+    ],
+  };
+  const MARQUAGE: Systeme = { ...CONCRETE, nom: 'Marquage sur existant Flowfast 319 Concrete', composants: CONCRETE.composants.slice(2) };
+  const ZONE = { id: '4', libelle: 'Zonage piéton (hachures jaune/noir)', surfaceM2: 26, bande: false };
+
+  it('superposée : 26 m² de jaune, puis 13 m² de noir par-dessus', () => {
+    const z = zonesDeHachure(ZONE, ['jaune', 'noir'], 'superpose');
+    expect(z.map(x => [x.id, x.couleur, x.surfaceM2, !!x.surCouche])).toEqual([
+      ['4', 'jaune', 26, false], ['4:2', 'noir', 13, true],
+    ]);
+  });
+
+  it('moitié chacun : 13 m² de jaune, 13 m² de noir', () => {
+    const z = zonesDeHachure(ZONE, ['jaune', 'noir'], 'moitie');
+    expect(z.map(x => [x.couleur, x.surfaceM2, !!x.surCouche])).toEqual([['jaune', 13, false], ['noir', 13, false]]);
+  });
+
+  it('la couche par-dessus ne reprend ni primaire ni saupoudrage', () => {
+    const l = chiffrerZones(CONCRETE, zonesDeHachure(ZONE, ['jaune', 'noir'], 'superpose'));
+    const kg = (libelle: string) => l.filter(x => x.composant.libelle === libelle).reduce((s, x) => s + x.quantiteKg, 0);
+    expect(kg('Primaire Flowfast 107')).toBe(13);              // 26 m² × 0,5 — pas 39
+    expect(kg('Flowfast 319 Unpigmented')).toBe(22.5);         // 6 kits jaune + 3 kits noir × 2,5 kg
+    const pigments = l.filter(x => /pigment/i.test(x.composant.role)).map(x => [x.composant.libelle, x.zone?.couleur, x.quantiteKg]);
+    expect(pigments).toEqual([['Pigments standards', 'noir', 0.75], ['Pigment jaune', 'jaune', 3]]);
+  });
+
+  it('range un système en phases : Primaire, Masse, Finition', () => {
+    const p = phasesDuSysteme(CONCRETE);
+    expect([...p.values()]).toEqual(['Primaire', 'Primaire', 'Masse', 'Masse', 'Masse', 'Masse', 'Finition']);
+  });
+
+  it('« Marquage sur existant » remplace la Masse, sans Primaire', () => {
+    expect([...new Set(phasesDuSysteme(MARQUAGE).values())]).toEqual(['Marquage sur existant', 'Finition']);
+  });
+
+  it('un saupoudrage après la couche de masse reste de la Masse', () => {
+    const composite: Systeme = {
+      ...CONCRETE, nom: 'Flowcoat SF41 Composite',
+      composants: [
+        c({ ordre: 1, libelle: 'Hydraseal DPM', role: 'primaire' }),
+        c({ ordre: 2, libelle: 'Quartz 0,4-0,9', role: 'saupoudrage' }),
+        c({ ordre: 3, libelle: 'Protop 1000', role: 'couche de masse' }),
+        c({ ordre: 4, libelle: 'Flowcoat SF41', role: 'saupoudrage et regarnissage' }),
+      ],
+    };
+    expect([...phasesDuSysteme(composite).values()]).toEqual(['Primaire', 'Primaire', 'Masse', 'Masse']);
   });
 });

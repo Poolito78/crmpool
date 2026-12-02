@@ -685,7 +685,23 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
 - **Le pigment de la teinte remplace les standards** aussi ligne par ligne
   (`composantsPourTeinte`, comme `chiffrerZones`) et se coche d'office quand
   la demande nomme sa couleur (« (jaune) »).
-- ⚠️ Pas encore vu à l'écran (connexion requise au moment des tests).
+- **Vérifié en production** le 02/12 : 400 ml × 0,08 m = 32 m², 7 petits
+  mélanges, 1 seau de 319, 7 SNL, 7 sachets de pigment jaune, ni primaire ni
+  quartz. L'écran donne aussi les **ml par mélange** (5 m² ÷ 0,08 = 62,5 ml),
+  repris dans l'en-tête du groupe au devis.
+- **Hachures à deux teintes** (`hachureDansTexte` → `ZoneDemande.hachure`,
+  `zonesDeHachure`) : « hachures jaune/noir » sur une zone du système du
+  document se pose au choix — 1re teinte sur toute la surface + 2de
+  par-dessus sur la moitié (défaut, comme DEV-2026-029 : 26 m² + 13 m²), ou
+  moitié chacune (13 + 13). La couche par-dessus (`surCouche`) ne reprend ni
+  primaire ni saupoudrage.
+- **Système du document choisi à la main** (`systemeDocumentManuel`) : liste
+  à la place du nom, « Marquage sur existant » pour des hachures sur sol revêtu.
+- **Le devis range un système par phases** (`phasesDuSysteme`, `enPhases`) :
+  groupes Primaire / Masse / Finition, ou « Marquage sur existant » au lieu de
+  Masse ; saupoudrage, charge, pigment suivent la couche qui les précède. Un
+  système tiré d'un devis modèle garde son en-tête unique (ses groupes sont
+  déjà dans ses rôles).
 
 ## Analyse croisée et ventes Odoo Flooring (11 nov.)
 

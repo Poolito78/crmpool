@@ -84,7 +84,8 @@ import { prixAppris, useMemoirePrix } from '@/lib/memoirePrix';
 import { useMemoireArticles, produitDeMemoire, retenirArticle, oublierDemande, souvenirDe, estDemandeRetiree, IGNORER_DEMANDE, type MemoireArticle } from '@/lib/memoireArticles';
 import ComparaisonDevisRealise from '@/components/ComparaisonDevisRealise';
 import {
-  useSystemes, declinerSysteme, kitsPour, chiffrerZones, libelleUnite, composantsPourTeinte, teinteDuComposant,
+  useSystemes, declinerSysteme, kitsPour, chiffrerZones, libelleUnite, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme,
+  type ModeHachure,
   type Systeme, type LigneSysteme, type ZoneSysteme, type LigneChiffreeSysteme,
 } from '@/lib/systemes';
 import { ressembleASysteme } from '@/lib/fichesSysteme';
@@ -948,6 +949,14 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
   /** Variante choisie pour le système nommé une fois pour tout le document. */
   const [varianteDocument, setVarianteDocument] = useState('');
   /**
+   * LE SYSTÈME DU DOCUMENT CHOISI À LA MAIN (02/12) : nom du système, vide =
+   * celui que nomme la demande. Des hachures sur un sol déjà revêtu se
+   * chiffrent en « Marquage sur existant Flowfast 319 Concrete ».
+   */
+  const [systemeDocumentManuel, setSystemeDocumentManuel] = useState('');
+  /** Pose des hachures à deux teintes, par ligne. Absente : superposée. */
+  const [modeHachure, setModeHachure] = useState<Record<number, ModeHachure>>({});
+  /**
    * LE SYSTÈME CHOISI À LA MAIN, APRÈS L'ANALYSE. Clé : indice de ligne ;
    * valeur : le nom du système, ou `SANS_SYSTEME` pour chiffrer la ligne en
    * article alors qu'un système a été reconnu. « Pavé rustique jaune » ne
@@ -1690,6 +1699,7 @@ const [contratOdoo, setContratOdoo] = useState<
     odooDOfficeRef.current = new Set();
     setQuantiteManuelle({}); setPrixManuel({});
     setVarianteSysteme({}); setSurfaceSysteme({}); setLargeurBande({}); setOptionsSysteme({}); setVarianteDocument('');
+    setSystemeDocumentManuel(''); setModeHachure({});
     setSystemeManuel({}); setNoteSysteme({});
     setLibelleManuel({}); setRetraitLigne({});
     /* Les options d'ensemble sont indexées sur le RANG de la ligne : gardées
@@ -2888,16 +2898,17 @@ const [contratOdoo, setContratOdoo] = useState<
     if (!systemes.length || !lignes.length || result?.typeDocument === 'offre_prix') return null;
     const corps = [texte, result?.notes, ...lignes.map((l, i) => texteDemande(l, i))]
       .filter(Boolean).join('\n');
-    const rap = rapprocherSysteme(corps, systemes);
-    if (!rap) return null;
+    const nomme = rapprocherSysteme(corps, systemes);
+    if (!nomme) return null;
+    const rap = (systemeDocumentManuel && systemeImpose(systemeDocumentManuel, corps, systemes)) || nomme;
     const zones = new Map<number, ZoneDemande>();
     lignes.forEach((l, i) => {
       if (systemesDetectes.has(i)) return;
       const z = zoneDeDemande(texteDemande(l, i), l.quantite, l.unite);
       if (z) zones.set(i, z);
     });
-    return zones.size ? { rap, zones } : null;
-  }, [result, systemes, texte, texteDemande, systemesDetectes]);
+    return zones.size ? { rap, nomme: nomme.nom, zones } : null;
+  }, [result, systemes, texte, texteDemande, systemesDetectes, systemeDocumentManuel]);
 
   /** La ligne est chiffrée par un système — le sien, ou celui du document. */
   const estLigneSysteme = useCallback(
@@ -2914,17 +2925,19 @@ const [contratOdoo, setContratOdoo] = useState<
   /** Les zones, surface et libellé corrigés à la main compris. */
   const zonesDocument = useMemo((): ZoneSysteme[] => {
     if (!systemeDocument) return [];
-    return [...systemeDocument.zones.entries()].map(([i, z]) => {
+    return [...systemeDocument.zones.entries()].flatMap(([i, z]): ZoneSysteme[] => {
       const l = result?.lignes?.[i];
-      return {
+      const zone: ZoneSysteme = {
         id: String(i),
         libelle: libelleManuel[i] || l?.description || l?.reference || `zone ${i + 1}`,
         surfaceM2: surfaceSysteme[i] ?? z.surfaceM2,
         bande: z.bande,
         couleur: z.couleur,
       };
+      /* Hachures jaune/noir : deux teintes, posées au choix (`zonesDeHachure`). */
+      return z.hachure ? zonesDeHachure(zone, z.hachure, modeHachure[i] ?? 'superpose') : [zone];
     });
-  }, [systemeDocument, result, libelleManuel, surfaceSysteme]);
+  }, [systemeDocument, result, libelleManuel, surfaceSysteme, modeHachure]);
 
   /**
    * Lignes qui nomment un système que la base ne connaît pas.
@@ -5593,10 +5606,17 @@ const [contratOdoo, setContratOdoo] = useState<
       /* Un en-tête de groupe porte le nom du système et la surface : sans lui,
          le devis aligne huit seaux et trois pots sans dire de quoi ils sont la
          mise en œuvre. Il ne compte pas dans les totaux. */
+      /* Une bande en petits mélanges : combien de mètres linéaires par mélange. */
+      const kits = kitsPour(sys, surface, estBandeEtroite(i, l.quantite));
+      const largeur = surfaceSysteme[i] == null
+        ? bandeDeLigne(i, l.quantite)?.largeurM ?? systemesDetectes.get(i)?.trace?.largeurM : undefined;
+      const parMelange = kits && largeur && sys.surfaceKitM2
+        ? ` · ${kits} mélange${kits > 1 ? 's' : ''} de ${String(Math.round(sys.surfaceKitM2 / largeur * 10) / 10).replace('.', ',')} ml`
+        : '';
       const entete: LigneDevis = {
         id: generateId(), type: 'groupe',
         description: `${sys.nom}${sys.variante ? ` — ${sys.variante}` : ''} · ${
-          calculSurfaceDeLigne(i, l.quantite) ?? `${surface} m²`}`,
+          calculSurfaceDeLigne(i, l.quantite) ?? `${surface} m²`}${parMelange}`,
         quantite: 0, unite: '', prixUnitaireHT: 0, tva: 0, remise: 0,
       };
 
@@ -5638,14 +5658,51 @@ const [contratOdoo, setContratOdoo] = useState<
       /* La précision du client, sous ce qu'on pose. */
       const note = noteDeSysteme(i, sys).trim();
       const rangSurface = declinees.findIndex(ls => ls.composant.unite === 'm2');
+      const rangees = composants.map((ligne, k) => ({ composantId: declinees[k].composant.id, ligne }));
       if (note) {
-        composants.splice(rangSurface + 1, 0, {
-          id: generateId(), type: 'texte', description: note,
-          quantite: 0, unite: '', prixUnitaireHT: 0, tva: 0, remise: 0,
+        rangees.splice(rangSurface + 1, 0, {
+          composantId: declinees[rangSurface]?.composant.id ?? '',
+          ligne: {
+            id: generateId(), type: 'texte', description: note,
+            quantite: 0, unite: '', prixUnitaireHT: 0, tva: 0, remise: 0,
+          },
         });
       }
 
-      return [entete, ...composants];
+      return enPhases(sys, entete, rangees);
+    };
+
+    /**
+     * LES LIGNES D'UN SYSTÈME RANGÉES PAR PHASES (`phasesDuSysteme`) :
+     * Primaire, Masse, Finition, ou « Marquage sur existant ». Le premier
+     * groupe garde le nom du système et sa surface. Un système tiré d'un devis
+     * modèle a déjà ses groupes, que ses rôles portent : il garde son en-tête
+     * unique. `tete` (les zones du document) suit le premier en-tête.
+     */
+    const enPhases = (
+      sys: Systeme, entete: LigneDevis,
+      rangees: { composantId: string; ligne: LigneDevis }[], tete: LigneDevis[] = [],
+    ): LigneDevis[] => {
+      if (sys.depuisDevis) return [entete, ...tete, ...rangees.map(r => r.ligne)];
+      const phases = phasesDuSysteme(sys);
+      const out: LigneDevis[] = [];
+      let courante: string | undefined;
+      for (const { composantId, ligne } of rangees) {
+        const phase = phases.get(composantId) ?? courante ?? 'Masse';
+        if (phase !== courante) {
+          const premier = courante === undefined;
+          out.push({
+            ...entete, id: generateId(),
+            description: !premier ? phase
+              : entete.description.toLowerCase().startsWith(phase.toLowerCase()) ? entete.description
+                : `${phase} — ${entete.description}`,
+          });
+          if (premier) out.push(...tete);
+          courante = phase;
+        }
+        out.push(ligne);
+      }
+      return out.length ? out : [entete, ...tete];
     };
 
     /**
@@ -5764,8 +5821,10 @@ const [contratOdoo, setContratOdoo] = useState<
          restait seule, le vert et le jaune disparaissaient (métré du Chiffrage
          ISOSIGN, 18/10). Le « Zone — » d'en-tête de ligne est retiré du libellé. */
       const zones: LigneDevis[] = zonesDocument.map(z => {
-        const zd = systemeDocument?.zones.get(Number(z.id));
-        const calcul = surfaceSysteme[Number(z.id)] == null && zd ? zd.calcul : `${fr(z.surfaceM2)} m²`;
+        /* « 3:2 » : la seconde teinte d'une hachure — sa surface, pas le calcul de la ligne. */
+        const rang = parseInt(z.id, 10);
+        const zd = systemeDocument?.zones.get(rang);
+        const calcul = surfaceSysteme[rang] == null && zd && !zd.hachure ? zd.calcul : `${fr(z.surfaceM2)} m²`;
         const libelle = z.libelle.replace(/^\s*zone\s*[—–-]\s*/i, '');
         return {
           id: generateId(), type: 'texte',
@@ -5795,7 +5854,8 @@ const [contratOdoo, setContratOdoo] = useState<
           note: noteDeComposant(sys, ls.composant, ls.explication),
         };
       });
-      return [entete, ...zones, ...composants];
+      return enPhases(sys, entete,
+        composants.map((ligne, k) => ({ composantId: chiffrageDocument[k].composant.id, ligne })), zones);
     };
 
     /* PAR ENSEMBLE, CHAQUE ENSEMBLE DU PLAN OUVRE SON GROUPE, sous le nom et
@@ -7749,9 +7809,26 @@ const [contratOdoo, setContratOdoo] = useState<
                                 <div className="rounded-lg border border-primary/40 bg-primary/5 p-2 space-y-1.5 text-[11px]">
                                   <div className="flex flex-wrap items-center gap-2 text-xs">
                                     <span className="px-1.5 py-0.5 rounded text-[10px] bg-primary/15 text-primary">système</span>
-                                    <span className="font-medium">{rap.nom}</span>
+                                    {/* Le système se choisit : « Marquage sur existant »
+                                        pour des hachures sur un sol déjà revêtu. */}
+                                    <Select
+                                      value={rap.nom}
+                                      onValueChange={v => {
+                                        setSystemeDocumentManuel(v === systemeDocument.nomme ? '' : v);
+                                        setVarianteDocument('');
+                                      }}
+                                    >
+                                      <SelectTrigger className="h-7 w-72 text-xs font-medium">
+                                        <SelectValue />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        {nomsSystemes.map(n => (
+                                          <SelectItem key={n} value={n} className="text-xs">{n}</SelectItem>
+                                        ))}
+                                      </SelectContent>
+                                    </Select>
                                     <span className="text-muted-foreground">
-                                      nommé dans la demande · {systemeDocument.zones.size} zone(s) · {surfaceDocument.toLocaleString('fr-FR')} m²
+                                      {rap.nom === systemeDocument.nomme ? 'nommé dans la demande' : 'choisi à la main'} · {systemeDocument.zones.size} zone(s) · {surfaceDocument.toLocaleString('fr-FR')} m² peints
                                     </span>
                                     {rap.variantes.length > 1 && (
                                       <Select value={sys?.id ?? ''} onValueChange={setVarianteDocument}>
@@ -7864,6 +7941,28 @@ const [contratOdoo, setContratOdoo] = useState<
                                         {zone.calcul}{zone.maximum ? ' (maximum)' : ''}
                                       </span>
                                     )}
+                                    {/* HACHURES À DEUX TEINTES : deux poses au choix. */}
+                                    {zone.hachure && (() => {
+                                      const [a, b] = zone.hachure;
+                                      const mode = modeHachure[i] ?? 'superpose';
+                                      const fr2 = (n: number) => String(Math.round(n * 1000) / 1000).replace('.', ',');
+                                      const s = surface;
+                                      return (
+                                        <Select value={mode} onValueChange={v => setModeHachure(pr => ({ ...pr, [i]: v as ModeHachure }))}>
+                                          <SelectTrigger className="h-7 w-auto min-w-[17rem] text-[11px]">
+                                            <SelectValue />
+                                          </SelectTrigger>
+                                          <SelectContent>
+                                            <SelectItem value="superpose" className="text-xs">
+                                              {a} sur {fr2(s)} m² + {b} par-dessus sur {fr2(s / 2)} m²
+                                            </SelectItem>
+                                            <SelectItem value="moitie" className="text-xs">
+                                              {a} sur {fr2(s / 2)} m² + {b} sur {fr2(s / 2)} m² (moitié chacun)
+                                            </SelectItem>
+                                          </SelectContent>
+                                        </Select>
+                                      );
+                                    })()}
                                     <span className="ml-auto flex items-center gap-1">
                                       <InputNombre
                                         decimales={3} value={surface}
@@ -8126,10 +8225,17 @@ const [contratOdoo, setContratOdoo] = useState<
                                           {sys && (() => {
                                             const etroite = estBandeEtroite(i, l.quantite);
                                             const kits = kitsPour(sys, surface, etroite);
+                                            /* Sur une bande, le mélange se compte en mètres
+                                               linéaires : 5 m² ÷ 0,08 m = 62,5 ml. */
+                                            const largeur = surfaceSysteme[i] == null
+                                              ? bandeDeLigne(i, l.quantite)?.largeurM ?? sysRap.trace?.largeurM : undefined;
+                                            const mlParKit = largeur && sys.surfaceKitM2
+                                              ? Math.round(sys.surfaceKitM2 / largeur * 10) / 10 : undefined;
                                             return kits ? (
                                               <span className="text-primary">
                                                 {kits} petit{kits > 1 ? 's' : ''} mélange{kits > 1 ? 's' : ''} de {sys.surfaceKitM2} m²
                                                 {etroite ? ' (bande)' : ''}
+                                                {mlParKit ? <> · <strong>{String(mlParKit).replace('.', ',')} ml par mélange</strong></> : null}
                                               </span>
                                             ) : null;
                                           })()}

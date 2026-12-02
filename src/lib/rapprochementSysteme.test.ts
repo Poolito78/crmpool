@@ -423,3 +423,18 @@ describe('bande dont la largeur reste à définir (02/12)', () => {
     expect(surfaceDeBande(undefined, 0.08)).toBeUndefined();
   });
 });
+
+describe('hachures à deux teintes (02/12)', () => {
+  it('lit les deux teintes d\'une hachure, dans l\'ordre', async () => {
+    const { hachureDansTexte, zoneDeDemande } = await import('./rapprochementSysteme');
+    expect(hachureDansTexte('Zonage de sécurité piéton (hachures jaune/noir)')).toEqual(['jaune', 'noir']);
+    expect(hachureDansTexte('zébra noir et jaune')).toEqual(['noir', 'jaune']);
+    expect(zoneDeDemande('Zonage de sécurité piéton (hachures jaune/noir)', 26, 'm²')?.hachure).toEqual(['jaune', 'noir']);
+  });
+
+  it('rien sans mot de hachure, ni avec une seule teinte', async () => {
+    const { hachureDansTexte } = await import('./rapprochementSysteme');
+    expect(hachureDansTexte('Bandes jaunes et blanches')).toBeUndefined();
+    expect(hachureDansTexte('Hachures jaunes')).toBeUndefined();
+  });
+});

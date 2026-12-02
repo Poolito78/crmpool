@@ -378,7 +378,69 @@ export interface ZoneSysteme {
   surfaceM2: number;
   bande: boolean;
   couleur?: string;
+  /**
+   * Couche posée PAR-DESSUS une autre teinte (le noir d'une hachure sur le
+   * jaune) : le support est déjà préparé, ni primaire ni saupoudrage.
+   */
+  surCouche?: boolean;
 }
+
+/**
+ * Les deux façons de poser des hachures jaune/noir (02/12) :
+ *  - `superpose` : la première teinte sur toute la surface, la seconde
+ *    par-dessus sur la moitié (26 m² → 26 m² de jaune + 13 m² de noir) ;
+ *  - `moitie` : chacune sur sa moitié (13 m² + 13 m²).
+ */
+export type ModeHachure = 'superpose' | 'moitie';
+
+/** Une zone de hachures en ses deux teintes, selon le mode de pose. */
+export function zonesDeHachure(zone: ZoneSysteme, teintes: [string, string], mode: ModeHachure): ZoneSysteme[] {
+  const [a, b] = teintes;
+  const moitie = Math.round(zone.surfaceM2 / 2 * 1000) / 1000;
+  return mode === 'superpose'
+    ? [
+      { ...zone, couleur: a, libelle: `${zone.libelle} — ${a} sur toute la surface` },
+      { ...zone, id: `${zone.id}:2`, couleur: b, surfaceM2: moitie, surCouche: true, libelle: `${zone.libelle} — ${b} par-dessus, sur la moitié` },
+    ]
+    : [
+      { ...zone, couleur: a, surfaceM2: moitie, libelle: `${zone.libelle} — ${a} sur la moitié` },
+      { ...zone, id: `${zone.id}:2`, couleur: b, surfaceM2: moitie, libelle: `${zone.libelle} — ${b} sur la moitié` },
+    ];
+}
+
+/* ── Les phases d'un système, en groupes du devis ────────────────────────── */
+
+/**
+ * LE DEVIS RANGE UN SYSTÈME PAR PHASES (02/12) : Primaire, Masse, Finition —
+ * ou « Marquage sur existant » pour un système posé sur un sol déjà revêtu.
+ * Un seul groupe alignait primaire, quartz, résine et vernis sans dire à quoi
+ * chacun sert sur le chantier.
+ *
+ * La phase se lit au rôle : primaire, finition ; une couche de masse ou
+ * teintée fait la Masse. Ce qui accompagne une couche — saupoudrage, charge,
+ * pigment, catalyseur — reste dans la phase de la couche qui la précède : le
+ * quartz saupoudré sur le primaire est du Primaire, le « saupoudrage et
+ * regarnissage » du Flowcoat SF41 Composite est de la Masse.
+ */
+export function phasesDuSysteme(systeme: Pick<Systeme, 'nom' | 'composants'>): Map<string, string> {
+  const masse = /\bsur existant\b/i.test(systeme.nom) ? 'Marquage sur existant' : 'Masse';
+  const phases = new Map<string, string>();
+  let precedente: string | undefined;
+  for (const c of [...systeme.composants].sort((a, b) => a.ordre - b.ordre)) {
+    const role = c.role || '';
+    const phase = /^(primaire|primer)\b/i.test(role) ? 'Primaire'
+      : /\b(finition|vernis|clear|top\s?coat)\b/i.test(role) ? 'Finition'
+        : /\b(saupoudrage|charge|pigments?|catalyseur|durcisseur|quartz|silice|billes)\b/i.test(role) && precedente
+          ? precedente
+          : masse;
+    phases.set(c.id, phase);
+    precedente = phase;
+  }
+  return phases;
+}
+
+/** Le primaire et son saupoudrage préparent le SUPPORT : pas sous une couche posée sur une autre. */
+const PREPARE_LE_SUPPORT = /\b(primaire|primer|saupoudrage)\b/i;
 
 export interface LigneChiffreeSysteme {
   /** Clé stable de la ligne — composant, et zone pour un pigment. */
@@ -476,7 +538,8 @@ export function chiffrerZones(
     const specifique = systeme.composants.find(c => z.couleur && teinteDuComposant(c) === z.couleur);
     const retenus = new Set(options.conditionnelsRetenus ?? []);
     if (specifique) retenus.add(specifique.id);
-    const composants = composantsPourTeinte(systeme.composants, specifique);
+    const composants = composantsPourTeinte(systeme.composants, specifique)
+      .filter(c => !z.surCouche || !PREPARE_LE_SUPPORT.test(c.role));
 
     const declinees = declinerSysteme({ ...systeme, composants }, z.surfaceM2, {
       ...options, conditionnelsRetenus: retenus, bande: z.bande,
