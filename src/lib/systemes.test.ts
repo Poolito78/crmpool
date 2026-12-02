@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { declinerSysteme, kitsPour, chiffrerZones, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure, liensFichesSystemes, systemeDuLien, estLienRecap, systemeEstObjet, type Systeme, type SystemeComposant } from './systemes';
+import { declinerSysteme, kitsPour, chiffrerZones, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure, taillesDeMelange, sachetsParMelange, liensFichesSystemes, systemeDuLien, estLienRecap, systemeEstObjet, type Systeme, type SystemeComposant } from './systemes';
 
 function composant(p: Partial<SystemeComposant>): SystemeComposant {
   return {
@@ -447,5 +447,58 @@ describe('une ligne de hachures (02/12)', () => {
     const pig = l.filter(x => x.couleur);
     expect(pig.map(x => [x.composant.libelle, x.couleur])).toEqual([['Pigments standards', 'blanc'], ['Pigments standards', 'noir']]);
     expect(new Set(l.map(x => x.composant.id)).size).toBe(l.length);
+  });
+});
+
+describe('mélanges plus petits que la fiche (02/12)', () => {
+  const c = (p: Partial<SystemeComposant>): SystemeComposant => ({
+    id: p.libelle || 'c', systemeId: 'm', ordre: 0, libelle: 'x', role: 'base', obligatoire: true, ...p,
+  } as SystemeComposant);
+  const MARQUAGE: Systeme = {
+    id: 'm', nom: 'Marquage sur existant Flowfast 319 Concrete', support: 'résine', actif: true,
+    surfaceKitM2: 5, kitSurfaceMaxM2: 50,
+    composants: [
+      c({ ordre: 1, libelle: 'Flowfast 319 Unpigmented', role: 'couche teintée - liant', consommation: 0.5, auKit: true, produitId: 'f319' }),
+      c({ ordre: 2, libelle: 'SNL Concrete (1,255 kg)', role: 'couche teintée - charge', consommation: 0.251, auKit: true, conditionnementKg: 1.255 }),
+      c({ ordre: 3, libelle: 'Pigment jaune', role: 'couche teintée - pigment jaune', consommation: 0.1, auKit: true, produitId: 'p05' }),
+    ],
+  };
+  /* Les sachets du catalogue, poids réels. */
+  const CATALOGUE = [
+    { id: 'f319', reference: 'FLOWFAST31920', poids: 20 },
+    { id: 'snlc1', reference: 'SNLC1', poids: 1.26 },
+    { id: 'snlc-1', reference: 'SNLC-1', poids: 0.504 },
+    { id: 'snlc-05', reference: 'SNLC-05', poids: 0.252 },
+    { id: 'snlc-025', reference: 'SNLC-025', poids: 0.126 },
+    { id: 'p02', reference: 'PIGMENT02', poids: 0.2 },
+    { id: 'p05', reference: 'PIGMENT05', poids: 0.5 },
+    { id: 'p015', reference: 'PIGMENT015', poids: 0.15 },
+  ];
+  const poids = (id?: string) => CATALOGUE.find(a => a.id === id)?.poids;
+
+  it('propose la taille de la fiche puis 2, 1 et 0,5 m²', () => {
+    expect(taillesDeMelange(MARQUAGE)).toEqual([5, 2, 1, 0.5]);
+    expect(taillesDeMelange({ surfaceKitM2: undefined })).toEqual([]);
+  });
+
+  it('32 m² en mélanges de 2 m² : 16 mélanges, un SNLC-1 et un PIGMENT02 par mélange', () => {
+    const declinees = declinerSysteme({ ...MARQUAGE, surfaceKitM2: 2 }, 32, { bande: true, poidsParProduit: poids });
+    const l = sachetsParMelange(declinees, 2, CATALOGUE);
+    const par = Object.fromEntries(l.map(x => [x.composant.role, x]));
+    expect(par['couche teintée - liant']).toMatchObject({ kits: 16, quantiteKg: 16, contenants: 1 });
+    expect(par['couche teintée - charge']).toMatchObject({ kits: 16, contenants: 16 });
+    expect(par['couche teintée - charge'].composant.produitId).toBe('snlc-1');
+    expect(par['couche teintée - pigment jaune'].composant.produitId).toBe('p02');
+    expect(par['couche teintée - pigment jaune'].contenants).toBe(16);
+  });
+
+  it('mélanges de 1 m² : SNLC-05, et le pigment de 0,1 kg qui n\'existe pas se pèse', () => {
+    const declinees = declinerSysteme({ ...MARQUAGE, surfaceKitM2: 1 }, 32, { bande: true, poidsParProduit: poids });
+    const l = sachetsParMelange(declinees, 1, CATALOGUE);
+    const charge = l.find(x => /charge/.test(x.composant.role))!;
+    const pigment = l.find(x => /pigment/.test(x.composant.role))!;
+    expect(charge.composant.produitId).toBe('snlc-05');
+    expect(pigment.composant.produitId).toBe('p05');            // inchangé
+    expect(pigment.explication).toContain('à peser');
   });
 });

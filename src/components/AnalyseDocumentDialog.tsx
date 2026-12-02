@@ -84,7 +84,7 @@ import { prixAppris, useMemoirePrix } from '@/lib/memoirePrix';
 import { useMemoireArticles, produitDeMemoire, retenirArticle, oublierDemande, souvenirDe, estDemandeRetiree, IGNORER_DEMANDE, type MemoireArticle } from '@/lib/memoireArticles';
 import ComparaisonDevisRealise from '@/components/ComparaisonDevisRealise';
 import {
-  useSystemes, declinerSysteme, kitsPour, chiffrerZones, libelleUnite, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure,
+  useSystemes, declinerSysteme, kitsPour, chiffrerZones, libelleUnite, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure, taillesDeMelange, sachetsParMelange,
   type ModeHachure,
   type Systeme, type LigneSysteme, type ZoneSysteme, type LigneChiffreeSysteme,
 } from '@/lib/systemes';
@@ -944,6 +944,8 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
    * 400 × 0,08 = 32 m², et pas 400 m². Jamais supposée.
    */
   const [largeurBande, setLargeurBande] = useState<Record<number, number>>({});
+  /** Taille d'un petit mélange choisie, en m² (2, 1, 0,5). Absente : celle de la fiche. */
+  const [tailleMelange, setTailleMelange] = useState<Record<number, number>>({});
   /** Composants facultatifs cochés. Clé : « <indice>:<id du composant> ». */
   const [optionsSysteme, setOptionsSysteme] = useState<Record<string, boolean>>({});
   /** Variante choisie pour le système nommé une fois pour tout le document. */
@@ -1699,7 +1701,7 @@ const [contratOdoo, setContratOdoo] = useState<
     odooDOfficeRef.current = new Set();
     setQuantiteManuelle({}); setPrixManuel({});
     setVarianteSysteme({}); setSurfaceSysteme({}); setLargeurBande({}); setOptionsSysteme({}); setVarianteDocument('');
-    setSystemeDocumentManuel(''); setModeHachure({});
+    setSystemeDocumentManuel(''); setModeHachure({}); setTailleMelange({});
     setSystemeManuel({}); setNoteSysteme({});
     setLibelleManuel({}); setRetraitLigne({});
     /* Les options d'ensemble sont indexées sur le RANG de la ligne : gardées
@@ -3083,8 +3085,14 @@ const [contratOdoo, setContratOdoo] = useState<
    * conditionnement.
    */
   const lignesSystemeDe = useCallback((i: number, quantite?: number | null): LigneSysteme[] => {
-    const sys = systemeDeLigne(i);
-    if (!sys) return [];
+    const fiche = systemeDeLigne(i);
+    if (!fiche) return [];
+    /* UN MÉLANGE PLUS PETIT QUE CELUI DE LA FICHE (2, 1 ou 0,5 m²) : plus de
+       mélanges, et un sachet dosé par mélange (`sachetsParMelange`). */
+    const taille = tailleMelange[i];
+    const plusPetit = !!taille && !!fiche.surfaceKitM2 && taille < fiche.surfaceKitM2;
+    const sys: Systeme = plusPetit ? { ...fiche, surfaceKitM2: taille } : fiche;
+    const finir = (lignes: LigneSysteme[]) => (plusPetit ? sachetsParMelange(lignes, taille, produits) : lignes);
     const retenus = new Set(
       sys.composants
         .filter(c => !c.obligatoire && optionRetenue(i, c.role)(c))
@@ -3102,19 +3110,26 @@ const [contratOdoo, setContratOdoo] = useState<
        1re partout et la 2de par-dessus sur la moitié, ou moitié chacune. */
     const hachure = hachureDeLigne(i);
     if (hachure) {
-      return lignesDeHachure(sys, surfaceDeLigne(i, quantite), hachure, modeHachure[i] ?? 'superpose', {
+      return finir(lignesDeHachure(sys, surfaceDeLigne(i, quantite), hachure, modeHachure[i] ?? 'superpose', {
         conditionnelsRetenus: retenus, poidsParProduit, bande: estBandeEtroite(i, quantite),
-      });
+      }));
     }
     const specifique = sys.composants.find(c => retenus.has(c.id) && teinteDuComposant(c));
-    return declinerSysteme({ ...sys, composants: composantsPourTeinte(sys.composants, specifique) }, surfaceDeLigne(i, quantite), {
+    return finir(declinerSysteme({ ...sys, composants: composantsPourTeinte(sys.composants, specifique) }, surfaceDeLigne(i, quantite), {
       conditionnelsRetenus: retenus,
       /* Une bande de 0,10 m se trace en petits mélanges, quelle que soit sa
          longueur : un mélange de 20 kg prend avant d'être posé. */
       bande: estBandeEtroite(i, quantite),
       poidsParProduit,
-    });
-  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, estBandeEtroite, hachureDeLigne, modeHachure]);
+    }));
+  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, estBandeEtroite, hachureDeLigne, modeHachure, tailleMelange]);
+
+  /** La taille de mélange retenue pour une ligne, en m² : la sienne, sinon celle de la fiche. */
+  const tailleMelangeDe = useCallback((i: number): number | undefined => {
+    const fiche = systemeDeLigne(i);
+    const t = tailleMelange[i];
+    return t && fiche?.surfaceKitM2 && t < fiche.surfaceKitM2 ? t : fiche?.surfaceKitM2;
+  }, [systemeDeLigne, tailleMelange]);
 
   /**
    * Quantité commandée pour un composant : des contenants entiers quand le
@@ -5622,11 +5637,12 @@ const [contratOdoo, setContratOdoo] = useState<
          le devis aligne huit seaux et trois pots sans dire de quoi ils sont la
          mise en œuvre. Il ne compte pas dans les totaux. */
       /* Une bande en petits mélanges : combien de mètres linéaires par mélange. */
-      const kits = kitsPour(sys, surface, estBandeEtroite(i, l.quantite));
+      const kits = declinees.find(ls => ls.kits)?.kits ?? kitsPour(sys, surface, estBandeEtroite(i, l.quantite));
+      const taille = tailleMelangeDe(i);
       const largeur = surfaceSysteme[i] == null
         ? bandeDeLigne(i, l.quantite)?.largeurM ?? systemesDetectes.get(i)?.trace?.largeurM : undefined;
-      const parMelange = kits && largeur && sys.surfaceKitM2
-        ? ` · ${kits} mélange${kits > 1 ? 's' : ''} de ${String(Math.round(sys.surfaceKitM2 / largeur * 10) / 10).replace('.', ',')} ml`
+      const parMelange = kits && largeur && taille
+        ? ` · ${kits} mélange${kits > 1 ? 's' : ''} de ${String(Math.round(taille / largeur * 10) / 10).replace('.', ',')} ml`
         : '';
       const entete: LigneDevis = {
         id: generateId(), type: 'groupe',
@@ -8248,22 +8264,42 @@ const [contratOdoo, setContratOdoo] = useState<
                                             const etroite = estBandeEtroite(i, l.quantite);
                                             /* Des hachures superposées font plus de mélanges que la
                                                surface : on compte ceux du chiffrage. */
-                                            const kits = hachureDeLigne(i)
-                                              ? declinees.find(ls => ls.kits)?.kits
-                                              : kitsPour(sys, surface, etroite);
+                                            /* Le chiffrage compte les mélanges — hachures
+                                               superposées et petits mélanges compris. */
+                                            const kits = declinees.find(ls => ls.kits)?.kits
+                                              ?? kitsPour(sys, surface, etroite);
+                                            const taille = tailleMelangeDe(i) ?? sys.surfaceKitM2;
                                             /* Sur une bande, le mélange se compte en mètres
                                                linéaires : 5 m² ÷ 0,08 m = 62,5 ml. */
                                             const largeur = surfaceSysteme[i] == null
                                               ? bandeDeLigne(i, l.quantite)?.largeurM ?? sysRap.trace?.largeurM : undefined;
-                                            const mlParKit = largeur && sys.surfaceKitM2
-                                              ? Math.round(sys.surfaceKitM2 / largeur * 10) / 10 : undefined;
-                                            return kits ? (
-                                              <span className="text-primary">
-                                                {kits} petit{kits > 1 ? 's' : ''} mélange{kits > 1 ? 's' : ''} de {sys.surfaceKitM2} m²
-                                                {etroite ? ' (bande)' : ''}
-                                                {mlParKit ? <> · <strong>{String(mlParKit).replace('.', ',')} ml par mélange</strong></> : null}
+                                            const ml = (m2: number) => largeur
+                                              ? ` · ${String(Math.round(m2 / largeur * 10) / 10).replace('.', ',')} ml` : '';
+                                            const tailles = taillesDeMelange(sys);
+                                            if (!kits) return null;
+                                            return (
+                                              <span className="flex flex-wrap items-center gap-1 text-primary">
+                                                {kits} petit{kits > 1 ? 's' : ''} mélange{kits > 1 ? 's' : ''}{etroite ? ' (bande)' : ''} de
+                                                {/* DES MÉLANGES PLUS PETITS : 2, 1 ou 0,5 m², un
+                                                    sachet SNLC dosé par mélange. */}
+                                                <Select
+                                                  value={String(taille)}
+                                                  onValueChange={v => setTailleMelange(pr => ({ ...pr, [i]: Number(v) }))}
+                                                >
+                                                  <SelectTrigger className="h-6 w-auto min-w-[9rem] text-[11px] font-medium">
+                                                    <SelectValue />
+                                                  </SelectTrigger>
+                                                  <SelectContent>
+                                                    {tailles.map(t => (
+                                                      <SelectItem key={t} value={String(t)} className="text-xs">
+                                                        {String(t).replace('.', ',')} m²{ml(t)}{t === sys.surfaceKitM2 ? ' (fiche)' : ''}
+                                                      </SelectItem>
+                                                    ))}
+                                                  </SelectContent>
+                                                </Select>
+                                                {largeur && taille ? <strong>{ml(taille).replace(' · ', '')} par mélange</strong> : null}
                                               </span>
-                                            ) : null;
+                                            );
                                           })()}
                                           {/* HACHURES À DEUX TEINTES : deux poses au choix. */}
                                           {hachureDeLigne(i) && (() => {

@@ -246,6 +246,75 @@ export function lignesDeHachure(
   }));
 }
 
+/* ── Des mélanges plus petits ─────────────────────────────────────────────── */
+
+/**
+ * LES TAILLES DE MÉLANGE PROPOSÉES (02/12), en m² : celle de la fiche (5 m²
+ * pour le Flowfast 319 Concrete), puis 2, 1 et 0,5 m². Sur une bande de 8 cm,
+ * un mélange de 5 m² fait 62,5 ml : trop pour être posé avant de prendre sur
+ * un chantier morcelé. 2 m² = 1 kg de résine = un sachet SNLC-1 ; 1 m² =
+ * SNLC-05 ; 0,5 m² = SNLC-025 — les petites charges du calculateur Flowfast.
+ */
+export function taillesDeMelange(systeme: Pick<Systeme, 'surfaceKitM2'>): number[] {
+  const s = systeme.surfaceKitM2;
+  if (!s || !(s > 0)) return [];
+  return [s, ...[2, 1, 0.5].filter(t => t < s)];
+}
+
+/** Un article du catalogue, réduit à ce que le choix d'un sachet demande. */
+export interface ArticleSachet {
+  id: string;
+  reference?: string;
+  poids?: number;
+}
+
+/**
+ * Les familles de sachets dosés « un par mélange », reconnues à la
+ * référence : charges SNLC du Flowfast 319 Concrete (SNLC-1 0,504 kg,
+ * SNLC-05, SNLC-025, SNLC1 1,26 kg) et pigments (PIGMENT02, PIGMENT05…).
+ */
+const FAMILLES_SACHETS: readonly { composant: (c: SystemeComposant) => boolean; reference: RegExp }[] = [
+  { composant: c => /\bcharge\b/i.test(c.role) && /\bsnl\b|\bsnlc\b/i.test(c.libelle), reference: /^SNLC-?\d/i },
+  { composant: c => estPigment(c), reference: /^PIGMENT\d/i },
+];
+
+/**
+ * UN SACHET DOSÉ PAR MÉLANGE, quand le mélange est plus petit que celui de la
+ * fiche : 16 mélanges de 2 m² prennent 16 sachets SNLC-1 de 0,504 kg, pas
+ * 7 sacs de 1,255 kg à partager à la balance.
+ *
+ * Le sachet se trouve au catalogue par sa FAMILLE (référence) et son POIDS,
+ * à 2 % près de la dose d'un mélange. Aucun sachet de ce poids : la ligne
+ * reste telle quelle et le dit (« à peser ») — on n'invente pas un
+ * conditionnement. La résine, elle, se pèse au seau.
+ */
+export function sachetsParMelange(
+  lignes: LigneSysteme[],
+  surfaceMelangeM2: number,
+  catalogue: readonly ArticleSachet[],
+): LigneSysteme[] {
+  return lignes.map((ls) => {
+    const c = ls.composant;
+    if (!ls.kits || c.consommation == null || !c.auKit) return ls;
+    const famille = FAMILLES_SACHETS.find(f => f.composant(c));
+    if (!famille) return ls;
+    const dose = Math.round(c.consommation * surfaceMelangeM2 * 1000) / 1000;
+    const sachet = catalogue
+      .filter(a => famille.reference.test(a.reference ?? '') && a.poids && a.poids > 0)
+      .find(a => Math.abs(a.poids! - dose) <= dose * 0.02);
+    const fr = (n: number) => String(n).replace('.', ',');
+    if (!sachet) {
+      return { ...ls, explication: `${ls.explication} — pas de sachet de ${fr(dose)} kg au catalogue : à peser` };
+    }
+    return {
+      ...ls,
+      composant: { ...c, produitId: sachet.id, conditionnementKg: sachet.poids },
+      contenants: ls.kits,
+      explication: `${ls.explication} — 1 sachet ${sachet.reference} (${fr(sachet.poids!)} kg) par mélange`,
+    };
+  });
+}
+
 /**
  * Nombre de petits mélanges pour une surface, ou `undefined` quand le système
  * se chiffre au kilo.
