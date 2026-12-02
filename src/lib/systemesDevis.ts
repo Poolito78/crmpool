@@ -68,6 +68,7 @@ export function systemeDepuisDevis(d: Devis): Systeme | null {
       consommation: lue,
       obligatoire: !facultatif,
       ...(facultatif ? { condition: groupe } : {}),
+      ...(groupe.trim() ? { groupe: groupe.trim() } : {}),
       ...(note ? { phraseSource: note } : {}),
     });
   });

@@ -5776,19 +5776,31 @@ const [contratOdoo, setContratOdoo] = useState<
      * LES LIGNES D'UN SYSTÈME RANGÉES PAR PHASES (`phasesDuSysteme`) :
      * Primaire, Masse, Finition, ou « Marquage sur existant ». Le premier
      * groupe garde le nom du système et sa surface. Un système tiré d'un devis
-     * modèle a déjà ses groupes, que ses rôles portent : il garde son en-tête
-     * unique. `tete` (les zones du document) suit le premier en-tête.
+     * modèle reprend LES GROUPES DU MODÈLE (primaire, Couche de masse,
+     * Finition, Outillage — `SystemeComposant.groupe`) : un en-tête unique
+     * les perdait (DEV-2026-219, Flowfast BC UNI, 02/12). `tete` (les zones
+     * du document) suit le premier en-tête.
      */
     const enPhases = (
       sys: Systeme, entete: LigneDevis,
       rangees: { composantId: string; ligne: LigneDevis }[], tete: LigneDevis[] = [],
     ): LigneDevis[] => {
-      if (sys.depuisDevis) return [entete, ...tete, ...rangees.map(r => r.ligne)];
       const phases = phasesDuSysteme(sys);
+      /* « FInition » → « Finition » : le modèle s'écrit à la main. */
+      const libelle = (g: string) => g.charAt(0).toUpperCase() + g.slice(1).toLowerCase();
+      const groupeDe = (id: string) => {
+        const c = sys.composants.find(x => x.id === id || id.startsWith(`${x.id}:`));
+        return c?.groupe ? libelle(c.groupe) : undefined;
+      };
+      /* Un modèle sans aucun groupe garde son en-tête unique. */
+      if (sys.depuisDevis && !sys.composants.some(c => c.groupe)) {
+        return [entete, ...tete, ...rangees.map(r => r.ligne)];
+      }
       const out: LigneDevis[] = [];
       let courante: string | undefined;
       for (const { composantId, ligne } of rangees) {
-        const phase = phases.get(composantId) ?? courante ?? 'Masse';
+        const phase = (sys.depuisDevis ? groupeDe(composantId) : phases.get(composantId))
+          ?? courante ?? 'Masse';
         if (phase !== courante) {
           const premier = courante === undefined;
           out.push({

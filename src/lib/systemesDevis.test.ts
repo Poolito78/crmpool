@@ -149,3 +149,27 @@ describe('Flowfast BC UNI : la résine « UNPIGMENTED » n\'est pas un pigment (
     expect(s.composants.map(c => c.role)).toEqual(['finition', 'pigment']);
   });
 });
+
+describe('le groupe du modèle suit le composant (02/12)', () => {
+  const l = (id: string, p: Partial<LigneDevis>): LigneDevis =>
+    ({ id, quantite: 1, unite: 'U', prixUnitaireHT: 0, tva: 20, remise: 0, description: '', ...p }) as LigneDevis;
+  const modele = {
+    id: 'bc', numero: 'SYS - Flowfast BC UNI (3-5 mm)', statut: 'système', systeme: 'Flowfast BC UNI (3-5 mm)',
+    lignes: [
+      l('g1', { type: 'groupe', description: 'primaire' }),
+      l('a', { produitId: 'f107', description: 'FLOWFAST 107 Primer (20 kg)', consommation: 0.5 }),
+      l('s1', { type: 'soustotal' }),
+      l('g2', { type: 'groupe', description: 'Couche de masse' }),
+      l('b', { produitId: 'f215', description: 'FLOWFAST 215 Flexible Binder (20 kg)', consommation: 0.833 }),
+      l('g3', { type: 'groupe', description: 'FInition' }),
+      l('c', { produitId: 'p2', description: 'Pigment poudre micronisé (2 kg)', consommation: 0.08 }),
+      l('s3', { type: 'soustotal' }),
+      l('d', { produitId: 'cat', description: 'Catalyst (2 kg)', consommation: 0.078 }),
+    ],
+  } as unknown as Devis;
+
+  it('chaque composant garde le groupe du modèle, le catalyseur celui qui précède', () => {
+    const s = systemeDepuisDevis(modele)!;
+    expect(s.composants.map(c => c.groupe)).toEqual(['primaire', 'Couche de masse', 'FInition', 'FInition']);
+  });
+});

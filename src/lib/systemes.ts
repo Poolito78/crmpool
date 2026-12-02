@@ -81,6 +81,12 @@ export interface SystemeComposant {
    */
   surfaceMinM2?: number;
   surfaceMaxM2?: number;
+  /**
+   * Le groupe du DEVIS MODÈLE d'où vient le composant (« primaire »,
+   * « Couche de masse », « FInition », « Outillage ») : c'est lui qui range
+   * le devis, tel que le modèle l'écrit (`systemesDevis.ts`).
+   */
+  groupe?: string;
 }
 
 /** `kg` : consommation en kg/m² (le cas des résines). `m2` : en m²/m². */
