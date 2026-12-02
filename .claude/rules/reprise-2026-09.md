@@ -689,6 +689,13 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   mélanges, 1 seau de 319, 7 SNL, 7 sachets de pigment jaune, ni primaire ni
   quartz. L'écran donne aussi les **ml par mélange** (5 m² ÷ 0,08 = 62,5 ml),
   repris dans l'en-tête du groupe au devis.
+- **Mélanges plus petits au choix** (`taillesDeMelange`, `sachetsParMelange`,
+  état `tailleMelange`) : 5 m² (fiche), 2, 1 ou 0,5 m², avec les ml par
+  mélange. Un sachet dosé par mélange quand le catalogue en a un du bon poids
+  (±2 %, famille par référence : SNLC-1 / -05 / -025, PIGMENT02…), sinon
+  « à peser ». Vérifié en production : 32 m² en 2 m² = 16 mélanges de 25 ml,
+  16 SNLC-1, 16 PIGMENT02, 1 seau de 319. Ligne système seulement (pas les
+  zones du système du document).
 - **Hachures à deux teintes** (`hachureDansTexte` → `ZoneDemande.hachure`,
   `zonesDeHachure`) : « hachures jaune/noir » sur une zone du système du
   document se pose au choix — 1re teinte sur toute la surface + 2de
