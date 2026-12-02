@@ -7899,8 +7899,13 @@ const [contratOdoo, setContratOdoo] = useState<
                                               >
                                                 <span className="text-muted-foreground">{ls.composant.role} · </span>
                                                 {p ? <LienFiche produit={p} /> : ls.libelle}
-                                                {p && ls.zone && <span className="text-primary"> — {ls.zone.couleur ?? ls.zone.libelle}</span>}
                                               </span>
+                                              {/* La teinte d'un pigment, hors du libellé tronqué. */}
+                                              {ls.zone && (
+                                                <span className="shrink-0 rounded bg-primary/10 px-1 text-primary">
+                                                  {ls.zone.couleur ?? ls.zone.libelle}
+                                                </span>
+                                              )}
                                               <span className="w-48 shrink-0 truncate text-right text-muted-foreground" title={ls.explication}>
                                                 {ls.kits ? `${ls.kits} kit(s) · ` : ''}{ls.quantiteKg ? `${ls.quantiteKg} ${libelleUnite(ls.composant.unite)}` : '—'}
                                               </span>
@@ -8391,8 +8396,10 @@ const [contratOdoo, setContratOdoo] = useState<
                                                     >
                                                       <span className="text-muted-foreground">{ls.composant.role} · </span>
                                                       {p ? <LienFiche produit={p} /> : ls.composant.libelle}
-                                                      {p && ls.couleur && <span className="text-primary"> — {ls.couleur}</span>}
                                                     </span>
+                                                    {ls.couleur && (
+                                                      <span className="shrink-0 rounded bg-primary/10 px-1 text-primary">{ls.couleur}</span>
+                                                    )}
                                                     <span className="w-20 shrink-0 text-right text-muted-foreground" title={ls.explication}>
                                                       {ls.quantiteKg ? `${ls.quantiteKg} ${libelleUnite(ls.composant.unite)}` : '—'}
                                                     </span>
