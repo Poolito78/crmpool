@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { declinerSysteme, kitsPour, chiffrerZones, liensFichesSystemes, systemeDuLien, estLienRecap, systemeEstObjet, type Systeme, type SystemeComposant } from './systemes';
+import { declinerSysteme, kitsPour, chiffrerZones, composantsPourTeinte, teinteDuComposant, liensFichesSystemes, systemeDuLien, estLienRecap, systemeEstObjet, type Systeme, type SystemeComposant } from './systemes';
 
 function composant(p: Partial<SystemeComposant>): SystemeComposant {
   return {
@@ -303,5 +303,53 @@ describe('fiches des systèmes', () => {
     expect(systemeEstObjet(FLOWFAST, ['Système FLOWFAST 319 route'])).toBe(true);
     expect(systemeEstObjet(FLOWFAST, ['Flowfast 107'])).toBe(false);
     expect(systemeEstObjet(FLOWFAST, [undefined, ''])).toBe(false);
+  });
+});
+
+describe('marquage sur existant : pigment de teinte et bande saisie (02/12)', () => {
+  const c = (p: Partial<SystemeComposant>): SystemeComposant => ({
+    id: p.libelle || 'c', systemeId: 'm', ordre: 0, libelle: 'x', role: 'base', obligatoire: true, ...p,
+  } as SystemeComposant);
+  /* « Marquage sur existant Flowfast 319 Concrete », tel qu'en base : sans primaire ni saupoudrage. */
+  const MARQUAGE: Systeme = {
+    id: 'm', nom: 'Marquage sur existant Flowfast 319 Concrete', variante: 'Marquage sur résine',
+    support: 'Revêtement résine existant', actif: true, surfaceKitM2: 5, kitSurfaceMaxM2: 50,
+    composants: [
+      c({ ordre: 1, libelle: 'Flowfast 319 Unpigmented', role: 'couche teintée - liant', consommation: 0.5, auKit: true, produitId: 'liant' }),
+      c({ ordre: 2, libelle: 'SNL Concrete (1,255 kg)', role: 'couche teintée - charge', consommation: 0.251, auKit: true, conditionnementKg: 1.255 }),
+      c({ ordre: 3, libelle: 'Pigments standards (0,25 kg)', role: 'couche teintée - pigment', consommation: 0.05, auKit: true, conditionnementKg: 0.25 }),
+      c({ ordre: 4, libelle: 'Pigment de teinte complémentaire (jaune)', role: 'couche teintée - pigment jaune', consommation: 0.1, auKit: true, obligatoire: false, produitId: 'pig05' }),
+      c({ ordre: 5, libelle: 'Finition Flowfast 319 Clear', role: 'finition', consommation: 0.15, obligatoire: false }),
+    ],
+  };
+  const poids = (id?: string) => ({ liant: 20, pig05: 0.5 } as Record<string, number>)[id ?? ''];
+
+  it('lit la teinte d\'un pigment dosé à part, pas celle des standards', () => {
+    expect(teinteDuComposant(MARQUAGE.composants[3])).toBe('jaune');
+    expect(teinteDuComposant(MARQUAGE.composants[2])).toBeUndefined();
+    expect(teinteDuComposant(MARQUAGE.composants[0])).toBeUndefined();
+  });
+
+  it('le pigment jaune remplace les pigments standards', () => {
+    const jaune = MARQUAGE.composants[3];
+    const l = composantsPourTeinte(MARQUAGE.composants, jaune).map(x => x.libelle);
+    expect(l).not.toContain('Pigments standards (0,25 kg)');
+    expect(l).toContain('Pigment de teinte complémentaire (jaune)');
+    expect(composantsPourTeinte(MARQUAGE.composants, undefined).map(x => x.libelle))
+      .toContain('Pigments standards (0,25 kg)');
+  });
+
+  it('400 ml × 8 cm = 32 m² de bande : 7 petits mélanges, sans primaire ni quartz', () => {
+    const jaune = MARQUAGE.composants[3];
+    const l = declinerSysteme({ ...MARQUAGE, composants: composantsPourTeinte(MARQUAGE.composants, jaune) }, 32, {
+      bande: true, conditionnelsRetenus: new Set([jaune.id]), poidsParProduit: poids,
+    });
+    const par = Object.fromEntries(l.map(x => [x.composant.libelle, x]));
+    expect(Object.keys(par)).toEqual([
+      'Flowfast 319 Unpigmented', 'SNL Concrete (1,255 kg)', 'Pigment de teinte complémentaire (jaune)',
+    ]);
+    expect(par['Flowfast 319 Unpigmented']).toMatchObject({ kits: 7, quantiteKg: 17.5, contenants: 1 });
+    expect(par['SNL Concrete (1,255 kg)']).toMatchObject({ quantiteKg: 8.785, contenants: 7 });
+    expect(par['Pigment de teinte complémentaire (jaune)']).toMatchObject({ quantiteKg: 3.5, contenants: 7 });
   });
 });

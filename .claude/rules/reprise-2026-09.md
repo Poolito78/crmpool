@@ -668,6 +668,25 @@ détail (« 1 + 17,6 + 2 + 58 ») est recalculé et un écart se signale.
   « empriente signa » reprend « Empreinte Signa » — une faute par mot de cinq
   lettres ou plus, une seule société, sinon rien.
 
+## Bandes de délimitation : largeur saisie, marquage sur existant (2 déc.)
+
+« Bandes de délimitation (jaune) · 400 » chiffré en Flowfast 319 Concrete :
+400 m² au lieu de 400 ml × 0,08 m = 32 m², avec primaire et quartz que le
+chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
+- **Système « Marquage sur existant Flowfast 319 Concrete »** (variante
+  « Marquage sur résine », migration `20261202100000`, **appliquée** le 02/12) :
+  copie du 319 Concrete SANS primaire ni saupoudrage, mêmes dosages et petits
+  mélanges de 5 m². À choisir dans « Chiffrer en système ».
+- **Largeur de bande** (`estDemandeDeBande`, `surfaceDeBande`, état
+  `largeurBande`) : sur une ligne système qui parle de bande / ligne /
+  délimitation (ou unité ml) sans largeur écrite, champ « Largeur de bande
+  [cm] » ; surface = longueur (ml lus, sinon la quantité) × largeur. Jamais
+  supposée : tant qu'elle manque, l'écran le dit. ≤ 15 cm → petits mélanges.
+- **Le pigment de la teinte remplace les standards** aussi ligne par ligne
+  (`composantsPourTeinte`, comme `chiffrerZones`) et se coche d'office quand
+  la demande nomme sa couleur (« (jaune) »).
+- ⚠️ Pas encore vu à l'écran (connexion requise au moment des tests).
+
 ## Analyse croisée et ventes Odoo Flooring (11 nov.)
 
 `AnalyseCroisee.tsx` + `analyseCroisee.ts` : tableau croisé dynamique (vue

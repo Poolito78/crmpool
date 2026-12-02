@@ -396,6 +396,39 @@ export interface LigneChiffreeSysteme {
 /* Le mot entier : « Flowfast 319 Unpigmented » est une résine, pas un pigment. */
 const EST_PIGMENT = /\bpigments?\b/i;
 
+export const estPigment = (c: Pick<SystemeComposant, 'role' | 'libelle'>): boolean =>
+  EST_PIGMENT.test(c.role) || EST_PIGMENT.test(c.libelle);
+
+/** La teinte d'un pigment dosé à part (« pigment jaune ») ; rien pour les pigments standards. */
+export function teinteDuComposant(c: Pick<SystemeComposant, 'role' | 'libelle'>): string | undefined {
+  if (!estPigment(c)) return undefined;
+  return ['jaune', 'blanc', 'vert', 'bleu', 'rouge', 'noir', 'gris', 'orange']
+    .find(t => new RegExp(`\\b${t}`, 'i').test(`${c.role} ${c.libelle}`));
+}
+
+/**
+ * LE PIGMENT DE LA TEINTE REMPLACE LES PIGMENTS STANDARDS.
+ *
+ * Une zone jaune prend le pigment jaune que la fiche dose à part (0,1 kg/m²
+ * sur Flowfast 319 Concrete), et plus les « pigments standards » : les deux
+ * partaient ensemble, et le chargé d'affaires mettait le standard à zéro à la
+ * main. Un pigment d'une autre teinte n'est jamais retenu. Sans pigment
+ * propre à la teinte, les standards restent.
+ */
+export function composantsPourTeinte(
+  composants: SystemeComposant[],
+  specifique: SystemeComposant | undefined,
+): SystemeComposant[] {
+  return composants
+    .filter((c) => {
+      if (!estPigment(c)) return true;
+      if (specifique) return c.id === specifique.id;
+      return !teinteDuComposant(c);
+    })
+    .map(c => (c.id === specifique?.id ? { ...c, obligatoire: true } : c));
+}
+
+
 /**
  * Chiffre un système sur plusieurs zones, comme le devis Odoo AF037640 :
  * primaire, quartz, résine, charge et finition une fois pour tout le
@@ -434,28 +467,16 @@ export function chiffrerZones(
       .map(({ surfaceMinM2: _min, surfaceMaxM2: _max, ...c }) => c),
   };
 
-  const teinteDe = (c: SystemeComposant) =>
-    EST_PIGMENT.test(c.role) || EST_PIGMENT.test(c.libelle)
-      ? ['jaune', 'blanc', 'vert', 'bleu', 'rouge', 'noir', 'gris', 'orange']
-        .find(t => new RegExp(`\\b${t}`, 'i').test(`${c.role} ${c.libelle}`))
-      : undefined;
-
   const cumul = new Map<string, LigneChiffreeSysteme>();
   const pigments: LigneChiffreeSysteme[] = [];
 
   for (const z of utiles) {
     /* Le pigment de la teinte de la zone, s'il existe, remplace les
        pigments standards ; ceux des autres teintes sont écartés. */
-    const specifique = systeme.composants.find(c => z.couleur && teinteDe(c) === z.couleur);
+    const specifique = systeme.composants.find(c => z.couleur && teinteDuComposant(c) === z.couleur);
     const retenus = new Set(options.conditionnelsRetenus ?? []);
     if (specifique) retenus.add(specifique.id);
-    const composants = systeme.composants.filter(c => {
-      const pig = EST_PIGMENT.test(c.role) || EST_PIGMENT.test(c.libelle);
-      if (!pig) return true;
-      const teinte = teinteDe(c);
-      if (specifique) return c.id === specifique.id;
-      return !teinte;
-    }).map(c => (c.id === specifique?.id ? { ...c, obligatoire: true } : c));
+    const composants = composantsPourTeinte(systeme.composants, specifique);
 
     const declinees = declinerSysteme({ ...systeme, composants }, z.surfaceM2, {
       ...options, conditionnelsRetenus: retenus, bande: z.bande,
@@ -463,7 +484,7 @@ export function chiffrerZones(
 
     for (const ls of declinees) {
       const c = ls.composant;
-      if (EST_PIGMENT.test(c.role) || EST_PIGMENT.test(c.libelle)) {
+      if (estPigment(c)) {
         pigments.push({
           cle: `${c.id}:${z.id}`, composant: c, zone: z,
           libelle: `${c.libelle} — ${z.couleur ?? z.libelle}`,

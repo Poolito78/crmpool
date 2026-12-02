@@ -185,6 +185,46 @@ export function traceDansTexte(texte: string): DimensionsTrace | undefined {
   };
 }
 
+/* ── Bande dont la largeur reste à définir ───────────────────────────────── */
+
+/**
+ * UNE BANDE SANS LARGEUR : « Bandes de délimitation (jaune) », quantité 400.
+ *
+ * Le client donne une longueur et laisse la largeur au chiffreur (« 8 cm à
+ * définir »). La quantité était prise pour une surface : 400 m² chiffrés pour
+ * 400 ml × 0,08 m = 32 m², douze fois trop. La ligne se reconnaît à ses mots —
+ * bande, ligne, délimitation, liseré… — ou à son unité (ml) ; une largeur
+ * ÉCRITE (« 0,10 m de largeur x 965 ml ») relève de `traceDansTexte`, et une
+ * surface écrite (« 120 m² ») n'est pas une bande.
+ */
+export function estDemandeDeBande(texte: string, unite?: string | null): boolean {
+  const t = normaliser(texte);
+  if (traceDansTexte(t) || /\d\s*m2\b/.test(t)) return false;
+  if (/^(ml|m\.?\s*l\.?|metres? lineaires?|mètres? linéaires?)$/i.test(String(unite ?? '').trim())) return true;
+  return /\b(bandes?|lignes?|delimitations?|liseres?|filets?|bordures?)\b/.test(t);
+}
+
+export interface BandeSaisie {
+  longueurMl: number;
+  largeurM: number;
+  surfaceM2: number;
+  /** Largeur ≤ 0,15 m : petits mélanges, comme un tracé. */
+  bande: boolean;
+  /** « 400 ml × 0,08 m = 32 m² », à afficher tel quel. */
+  calcul: string;
+}
+
+/** La surface d'une bande dont la largeur a été SAISIE. Rien sans les deux cotes. */
+export function surfaceDeBande(longueurMl: number | null | undefined, largeurM: number | null | undefined): BandeSaisie | undefined {
+  if (!(longueurMl && longueurMl > 0) || !(largeurM && largeurM > 0)) return undefined;
+  const surfaceM2 = Math.round(longueurMl * largeurM * 1000) / 1000;
+  return {
+    longueurMl, largeurM, surfaceM2,
+    bande: largeurM <= LARGEUR_BANDE_MAX_M,
+    calcul: `${enFrancais(longueurMl)} ml × ${enFrancais(largeurM)} m = ${enFrancais(surfaceM2)} m²`,
+  };
+}
+
 /* ── Zones d'un système nommé une fois pour tout le document ─────────────── */
 
 /**

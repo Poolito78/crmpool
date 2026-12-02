@@ -84,7 +84,7 @@ import { prixAppris, useMemoirePrix } from '@/lib/memoirePrix';
 import { useMemoireArticles, produitDeMemoire, retenirArticle, oublierDemande, souvenirDe, estDemandeRetiree, IGNORER_DEMANDE, type MemoireArticle } from '@/lib/memoireArticles';
 import ComparaisonDevisRealise from '@/components/ComparaisonDevisRealise';
 import {
-  useSystemes, declinerSysteme, kitsPour, chiffrerZones, libelleUnite,
+  useSystemes, declinerSysteme, kitsPour, chiffrerZones, libelleUnite, composantsPourTeinte, teinteDuComposant,
   type Systeme, type LigneSysteme, type ZoneSysteme, type LigneChiffreeSysteme,
 } from '@/lib/systemes';
 import { ressembleASysteme } from '@/lib/fichesSysteme';
@@ -96,7 +96,7 @@ import SystemeIntrouvable from '@/components/SystemeIntrouvable';
 import { fusionnerSystemes, noteDeComposant, systemesDeDevis } from '@/lib/systemesDevis';
 import {
   rapprocherSysteme, nomsCandidats, systemeImpose, composantDemande, precisionDemande, surfaceDeDemande, zoneDeDemande,
-  lineaireDeDemande, surfaceDepuisLineaire,
+  lineaireDeDemande, surfaceDepuisLineaire, estDemandeDeBande, surfaceDeBande, couleurDansTexte,
   type RapprochementSysteme, type ZoneDemande,
 } from '@/lib/rapprochementSysteme';
 import {
@@ -937,6 +937,12 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
   const [varianteSysteme, setVarianteSysteme] = useState<Record<number, string>>({});
   /** Surface corrigée à la main, en m². Clé : indice de ligne. */
   const [surfaceSysteme, setSurfaceSysteme] = useState<Record<number, number>>({});
+  /**
+   * LARGEUR D'UNE BANDE, SAISIE, en mètres (02/12). Clé : indice de ligne.
+   * « Bandes de délimitation (jaune) · 400 » : 400 ml, largeur à définir —
+   * 400 × 0,08 = 32 m², et pas 400 m². Jamais supposée.
+   */
+  const [largeurBande, setLargeurBande] = useState<Record<number, number>>({});
   /** Composants facultatifs cochés. Clé : « <indice>:<id du composant> ». */
   const [optionsSysteme, setOptionsSysteme] = useState<Record<string, boolean>>({});
   /** Variante choisie pour le système nommé une fois pour tout le document. */
@@ -1683,7 +1689,7 @@ const [contratOdoo, setContratOdoo] = useState<
     setChoixProduit({}); setChoixOdoo({}); setChoixOdooPlus({}); setRefusOdoo(new Set()); setDcClientId(''); setDcExclues({}); setDcPrix({}); setDcDocClasse(false);
     odooDOfficeRef.current = new Set();
     setQuantiteManuelle({}); setPrixManuel({});
-    setVarianteSysteme({}); setSurfaceSysteme({}); setOptionsSysteme({}); setVarianteDocument('');
+    setVarianteSysteme({}); setSurfaceSysteme({}); setLargeurBande({}); setOptionsSysteme({}); setVarianteDocument('');
     setSystemeManuel({}); setNoteSysteme({});
     setLibelleManuel({}); setRetraitLigne({});
     /* Les options d'ensemble sont indexées sur le RANG de la ligne : gardées
@@ -2851,10 +2857,17 @@ const [contratOdoo, setContratOdoo] = useState<
    * défaut, coché si la demande le réclame par son rôle (« avec la silice »),
    * décoché sinon — la fiche le propose, le chantier le décide.
    */
-  const optionRetenue = useCallback((i: number, role: string) => (c: { id: string }) =>
-    optionsSysteme[`${i}:${c.id}`]
-      ?? (!!result?.lignes?.[i] && composantDemande(role, texteDemande(result.lignes[i], i))),
-  [optionsSysteme, result, texteDemande]);
+  const optionRetenue = useCallback((i: number, role: string) => (c: { id: string; role: string; libelle: string }) => {
+    const choix = optionsSysteme[`${i}:${c.id}`];
+    if (choix !== undefined) return choix;
+    const l = result?.lignes?.[i];
+    if (!l) return false;
+    const demande = texteDemande(l, i);
+    /* « Bandes de délimitation (jaune) » : le pigment jaune que la fiche dose
+       à part est retenu d'office — la teinte est dans la demande. */
+    const teinte = teinteDuComposant(c);
+    return composantDemande(role, demande) || (!!teinte && teinte === couleurDansTexte(demande));
+  }, [optionsSysteme, result, texteDemande]);
 
   /**
    * LE SYSTÈME NOMMÉ UNE FOIS POUR TOUT LE DOCUMENT.
@@ -2993,12 +3006,54 @@ const [contratOdoo, setContratOdoo] = useState<
     return ml ? surfaceDepuisLineaire(ml, sys?.variante) : undefined;
   }, [systemesDetectes, result, varianteSysteme, texteDemande, texte]);
 
+  /**
+   * La ligne décrit-elle une bande dont la largeur n'est pas écrite ?
+   * (`estDemandeDeBande`) — le champ « largeur de bande » s'affiche alors.
+   */
+  const ligneDeBande = useCallback((i: number) => {
+    const rap = systemesDetectes.get(i);
+    const l = result?.lignes?.[i];
+    if (!rap || !l || rap.trace || rap.surfaceM2 != null) return false;
+    /* Des pavés 15×20 au ml : le format donne déjà la largeur. */
+    if (lineaireDeLigne(i, l.quantite)) return false;
+    return estDemandeDeBande(texteDemande(l, i), l.unite);
+  }, [systemesDetectes, result, texteDemande, lineaireDeLigne]);
+
+  /**
+   * La bande, une fois sa largeur saisie : longueur × largeur. La longueur
+   * est celle que la demande écrit en ml, à défaut la quantité de la ligne.
+   */
+  const bandeDeLigne = useCallback((i: number, quantite?: number | null) => {
+    const largeur = largeurBande[i];
+    const l = result?.lignes?.[i];
+    if (!largeur || !l || !ligneDeBande(i)) return undefined;
+    const ml = lineaireDeDemande({
+      texteLigne: texteDemande(l, i), quantite, unite: l.unite,
+      texteDocument: [texte, analyseTexteRef.current].filter(Boolean).join('\n'),
+    }) ?? (quantite && quantite > 0 ? quantite : undefined);
+    return surfaceDeBande(ml, largeur);
+  }, [largeurBande, result, ligneDeBande, texteDemande, texte]);
+
+  /** Le calcul de la surface d'une ligne système, à afficher : tracé, bande saisie, ou format. */
+  const calculSurfaceDeLigne = useCallback((i: number, quantite?: number | null): string | undefined => {
+    if (surfaceSysteme[i] != null) return undefined;
+    return systemesDetectes.get(i)?.trace?.calcul
+      ?? bandeDeLigne(i, quantite)?.calcul
+      ?? lineaireDeLigne(i, quantite)?.calcul;
+  }, [surfaceSysteme, systemesDetectes, bandeDeLigne, lineaireDeLigne]);
+
   /** Surface chiffrée pour une ligne système, correction manuelle comprise. */
   const surfaceDeLigne = useCallback((i: number, quantite?: number | null) =>
     surfaceSysteme[i]
+      ?? bandeDeLigne(i, quantite)?.surfaceM2
       ?? lineaireDeLigne(i, quantite)?.surfaceM2
       ?? surfaceDeDemande(systemesDetectes.get(i), quantite),
-  [surfaceSysteme, systemesDetectes, lineaireDeLigne]);
+  [surfaceSysteme, systemesDetectes, bandeDeLigne, lineaireDeLigne]);
+
+  /** Une bande (≤ 0,15 m) se prépare en petits mélanges, tracé écrit ou largeur saisie. */
+  const estBandeEtroite = useCallback((i: number, quantite?: number | null) =>
+    !!systemesDetectes.get(i)?.trace?.bande || !!bandeDeLigne(i, quantite)?.bande,
+  [systemesDetectes, bandeDeLigne]);
 
   /**
    * Le système d'une ligne, décliné sur sa surface.
@@ -3016,18 +3071,22 @@ const [contratOdoo, setContratOdoo] = useState<
         .filter(c => !c.obligatoire && optionRetenue(i, c.role)(c))
         .map(c => c.id),
     );
-    return declinerSysteme(sys, surfaceDeLigne(i, quantite), {
+    /* Le pigment de teinte retenu remplace les pigments standards, comme dans
+       `chiffrerZones` : les deux partaient, et le standard se mettait à zéro
+       à la main. */
+    const specifique = sys.composants.find(c => retenus.has(c.id) && teinteDuComposant(c));
+    return declinerSysteme({ ...sys, composants: composantsPourTeinte(sys.composants, specifique) }, surfaceDeLigne(i, quantite), {
       conditionnelsRetenus: retenus,
       /* Une bande de 0,10 m se trace en petits mélanges, quelle que soit sa
          longueur : un mélange de 20 kg prend avant d'être posé. */
-      bande: !!systemesDetectes.get(i)?.trace?.bande,
+      bande: estBandeEtroite(i, quantite),
       poidsParProduit: (produitId) => {
         if (!produitId) return undefined;
         const p = produitParId(produits, produitId);
         return p?.poids && p.poids > 0 ? p.poids : undefined;
       },
     });
-  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, systemesDetectes]);
+  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, estBandeEtroite]);
 
   /**
    * Quantité commandée pour un composant : des contenants entiers quand le
@@ -5537,11 +5596,7 @@ const [contratOdoo, setContratOdoo] = useState<
       const entete: LigneDevis = {
         id: generateId(), type: 'groupe',
         description: `${sys.nom}${sys.variante ? ` — ${sys.variante}` : ''} · ${
-          surfaceSysteme[i] == null && systemesDetectes.get(i)?.trace
-            ? systemesDetectes.get(i)!.trace!.calcul
-            : surfaceSysteme[i] == null && lineaireDeLigne(i, l.quantite)
-              ? lineaireDeLigne(i, l.quantite)!.calcul
-              : `${surface} m²`}`,
+          calculSurfaceDeLigne(i, l.quantite) ?? `${surface} m²`}`,
         quantite: 0, unite: '', prixUnitaireHT: 0, tva: 0, remise: 0,
       };
 
@@ -8069,11 +8124,12 @@ const [contratOdoo, setContratOdoo] = useState<
                                             </span>
                                           )}
                                           {sys && (() => {
-                                            const kits = kitsPour(sys, surface, !!sysRap.trace?.bande);
+                                            const etroite = estBandeEtroite(i, l.quantite);
+                                            const kits = kitsPour(sys, surface, etroite);
                                             return kits ? (
                                               <span className="text-primary">
                                                 {kits} petit{kits > 1 ? 's' : ''} mélange{kits > 1 ? 's' : ''} de {sys.surfaceKitM2} m²
-                                                {sysRap.trace?.bande ? ' (bande)' : ''}
+                                                {etroite ? ' (bande)' : ''}
                                               </span>
                                             ) : null;
                                           })()}
@@ -8090,6 +8146,39 @@ const [contratOdoo, setContratOdoo] = useState<
                                             </select>
                                           )}
                                         </div>
+
+                                        {/* ── UNE BANDE DONT LA LARGEUR RESTE À DÉFINIR ──
+                                            « Bandes de délimitation · 400 » : la quantité
+                                            est une longueur. Largeur saisie, jamais
+                                            supposée : 400 ml × 0,08 m = 32 m². */}
+                                        {ligneDeBande(i) && (() => {
+                                          const b = bandeDeLigne(i, l.quantite);
+                                          return (
+                                            <div className={`flex flex-wrap items-center gap-2 rounded px-1 py-0.5 ${b ? '' : 'bg-warning/10'}`}>
+                                              <span className="shrink-0 text-muted-foreground">Largeur de bande :</span>
+                                              <InputNombre
+                                                decimales={2}
+                                                value={largeurBande[i] != null ? Math.round(largeurBande[i] * 10000) / 100 : null}
+                                                placeholder="ex. 8"
+                                                onChange={v => {
+                                                  setLargeurBande(pr => ({ ...pr, [i]: Math.max(0, v) / 100 }));
+                                                  /* Une surface tapée à la main masquerait la bande. */
+                                                  setSurfaceSysteme(pr => { const n = { ...pr }; delete n[i]; return n; });
+                                                }}
+                                                onVide={() => setLargeurBande(pr => { const n = { ...pr }; delete n[i]; return n; })}
+                                                className="h-7 w-16 text-xs"
+                                              />
+                                              <span className="text-muted-foreground">cm</span>
+                                              {b ? (
+                                                <span className="text-primary">{b.calcul}</span>
+                                              ) : (
+                                                <span className="text-warning">
+                                                  la demande donne une longueur ({l.quantite} ml) : saisissez la largeur — sans elle, la quantité est prise pour des m²
+                                                </span>
+                                              )}
+                                            </div>
+                                          );
+                                        })()}
 
                                         {!sys ? (
                                           <p className="text-warning">

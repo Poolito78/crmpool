@@ -394,3 +394,32 @@ describe('des mètres linéaires de pavés', () => {
     expect(surfaceDepuisLineaire(22, '2 mm')).toBeUndefined();
   });
 });
+
+describe('bande dont la largeur reste à définir (02/12)', () => {
+  it('reconnaît « Bandes de délimitation (jaune) » sans largeur écrite', async () => {
+    const { estDemandeDeBande } = await import('./rapprochementSysteme');
+    expect(estDemandeDeBande('Bandes de délimitation (jaune)')).toBe(true);
+    expect(estDemandeDeBande('Marquage jaune', 'ml')).toBe(true);
+  });
+
+  it('écarte une largeur écrite, une surface écrite, ou ce qui n\'est pas une bande', async () => {
+    const { estDemandeDeBande } = await import('./rapprochementSysteme');
+    expect(estDemandeDeBande('Ligne jaune 0,10 m de largeur x 965 ml')).toBe(false);
+    expect(estDemandeDeBande('Bandes jaunes 120 m²')).toBe(false);
+    expect(estDemandeDeBande('Sol de l\'atelier, gris')).toBe(false);
+  });
+
+  it('400 ml × 8 cm = 32 m², une bande étroite', async () => {
+    const { surfaceDeBande } = await import('./rapprochementSysteme');
+    expect(surfaceDeBande(400, 0.08)).toEqual({
+      longueurMl: 400, largeurM: 0.08, surfaceM2: 32, bande: true, calcul: '400 ml × 0,08 m = 32 m²',
+    });
+    expect(surfaceDeBande(400, 0.3)?.bande).toBe(false);
+  });
+
+  it('ne rend rien sans les deux cotes', async () => {
+    const { surfaceDeBande } = await import('./rapprochementSysteme');
+    expect(surfaceDeBande(400, undefined)).toBeUndefined();
+    expect(surfaceDeBande(undefined, 0.08)).toBeUndefined();
+  });
+});
