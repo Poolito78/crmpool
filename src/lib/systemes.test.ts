@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { declinerSysteme, kitsPour, chiffrerZones, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, liensFichesSystemes, systemeDuLien, estLienRecap, systemeEstObjet, type Systeme, type SystemeComposant } from './systemes';
+import { declinerSysteme, kitsPour, chiffrerZones, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure, liensFichesSystemes, systemeDuLien, estLienRecap, systemeEstObjet, type Systeme, type SystemeComposant } from './systemes';
 
 function composant(p: Partial<SystemeComposant>): SystemeComposant {
   return {
@@ -415,5 +415,37 @@ describe('hachures jaune/noir et phases du devis (02/12)', () => {
       ],
     };
     expect([...phasesDuSysteme(composite).values()]).toEqual(['Primaire', 'Primaire', 'Masse', 'Masse']);
+  });
+});
+
+describe('une ligne de hachures (02/12)', () => {
+  const c = (p: Partial<SystemeComposant>): SystemeComposant => ({
+    id: p.libelle || 'c', systemeId: 's', ordre: 0, libelle: 'x', role: 'base', obligatoire: true, ...p,
+  } as SystemeComposant);
+  const CONCRETE: Systeme = {
+    id: 's', nom: 'Flowfast 319 Concrete', support: 'béton', actif: true, surfaceKitM2: 5, kitSurfaceMaxM2: 50,
+    composants: [
+      c({ ordre: 1, libelle: 'Primaire', role: 'primaire', consommation: 0.5 }),
+      c({ ordre: 3, libelle: 'Liant', role: 'couche teintée - liant', consommation: 0.5, auKit: true }),
+      c({ ordre: 5, libelle: 'Pigments standards', role: 'couche teintée - pigment', consommation: 0.05, auKit: true }),
+      c({ ordre: 6, libelle: 'Pigment jaune', role: 'couche teintée - pigment jaune', consommation: 0.1, auKit: true, obligatoire: false }),
+    ],
+  };
+
+  it('26 m² superposés : primaire sur 26, liant sur 9 kits, pigment jaune et pigment noir', () => {
+    const l = lignesDeHachure(CONCRETE, 26, ['jaune', 'noir'], 'superpose');
+    expect(l.map(x => [x.composant.libelle, x.couleur ?? '', x.quantiteKg, x.kits ?? 0])).toEqual([
+      ['Primaire', '', 13, 0],
+      ['Liant', '', 22.5, 9],
+      ['Pigments standards', 'noir', 0.75, 3],
+      ['Pigment jaune', 'jaune', 3, 6],
+    ]);
+  });
+
+  it('deux teintes sans pigment dédié : deux lignes de pigments standards, identifiants distincts', () => {
+    const l = lignesDeHachure(CONCRETE, 20, ['blanc', 'noir'], 'moitie');
+    const pig = l.filter(x => x.couleur);
+    expect(pig.map(x => [x.composant.libelle, x.couleur])).toEqual([['Pigments standards', 'blanc'], ['Pigments standards', 'noir']]);
+    expect(new Set(l.map(x => x.composant.id)).size).toBe(l.length);
   });
 });

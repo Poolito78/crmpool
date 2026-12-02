@@ -84,7 +84,7 @@ import { prixAppris, useMemoirePrix } from '@/lib/memoirePrix';
 import { useMemoireArticles, produitDeMemoire, retenirArticle, oublierDemande, souvenirDe, estDemandeRetiree, IGNORER_DEMANDE, type MemoireArticle } from '@/lib/memoireArticles';
 import ComparaisonDevisRealise from '@/components/ComparaisonDevisRealise';
 import {
-  useSystemes, declinerSysteme, kitsPour, chiffrerZones, libelleUnite, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme,
+  useSystemes, declinerSysteme, kitsPour, chiffrerZones, libelleUnite, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure,
   type ModeHachure,
   type Systeme, type LigneSysteme, type ZoneSysteme, type LigneChiffreeSysteme,
 } from '@/lib/systemes';
@@ -97,7 +97,7 @@ import SystemeIntrouvable from '@/components/SystemeIntrouvable';
 import { fusionnerSystemes, noteDeComposant, systemesDeDevis } from '@/lib/systemesDevis';
 import {
   rapprocherSysteme, nomsCandidats, systemeImpose, composantDemande, precisionDemande, surfaceDeDemande, zoneDeDemande,
-  lineaireDeDemande, surfaceDepuisLineaire, estDemandeDeBande, surfaceDeBande, couleurDansTexte,
+  lineaireDeDemande, surfaceDepuisLineaire, estDemandeDeBande, surfaceDeBande, couleurDansTexte, hachureDansTexte,
   type RapprochementSysteme, type ZoneDemande,
 } from '@/lib/rapprochementSysteme';
 import {
@@ -3063,6 +3063,12 @@ const [contratOdoo, setContratOdoo] = useState<
       ?? surfaceDeDemande(systemesDetectes.get(i), quantite),
   [surfaceSysteme, systemesDetectes, bandeDeLigne, lineaireDeLigne]);
 
+  /** Les deux teintes d'une ligne système de hachures (« hachures jaune/noir »). */
+  const hachureDeLigne = useCallback((i: number): [string, string] | undefined => {
+    const l = result?.lignes?.[i];
+    return l && systemesDetectes.has(i) ? hachureDansTexte(texteDemande(l, i)) : undefined;
+  }, [result, systemesDetectes, texteDemande]);
+
   /** Une bande (≤ 0,15 m) se prépare en petits mélanges, tracé écrit ou largeur saisie. */
   const estBandeEtroite = useCallback((i: number, quantite?: number | null) =>
     !!systemesDetectes.get(i)?.trace?.bande || !!bandeDeLigne(i, quantite)?.bande,
@@ -3087,19 +3093,28 @@ const [contratOdoo, setContratOdoo] = useState<
     /* Le pigment de teinte retenu remplace les pigments standards, comme dans
        `chiffrerZones` : les deux partaient, et le standard se mettait à zéro
        à la main. */
+    const poidsParProduit = (produitId?: string) => {
+      if (!produitId) return undefined;
+      const p = produitParId(produits, produitId);
+      return p?.poids && p.poids > 0 ? p.poids : undefined;
+    };
+    /* HACHURES JAUNE/NOIR sur la ligne : deux teintes, posées au choix — la
+       1re partout et la 2de par-dessus sur la moitié, ou moitié chacune. */
+    const hachure = hachureDeLigne(i);
+    if (hachure) {
+      return lignesDeHachure(sys, surfaceDeLigne(i, quantite), hachure, modeHachure[i] ?? 'superpose', {
+        conditionnelsRetenus: retenus, poidsParProduit, bande: estBandeEtroite(i, quantite),
+      });
+    }
     const specifique = sys.composants.find(c => retenus.has(c.id) && teinteDuComposant(c));
     return declinerSysteme({ ...sys, composants: composantsPourTeinte(sys.composants, specifique) }, surfaceDeLigne(i, quantite), {
       conditionnelsRetenus: retenus,
       /* Une bande de 0,10 m se trace en petits mélanges, quelle que soit sa
          longueur : un mélange de 20 kg prend avant d'être posé. */
       bande: estBandeEtroite(i, quantite),
-      poidsParProduit: (produitId) => {
-        if (!produitId) return undefined;
-        const p = produitParId(produits, produitId);
-        return p?.poids && p.poids > 0 ? p.poids : undefined;
-      },
+      poidsParProduit,
     });
-  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, estBandeEtroite]);
+  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, estBandeEtroite, hachureDeLigne, modeHachure]);
 
   /**
    * Quantité commandée pour un composant : des contenants entiers quand le
@@ -5635,7 +5650,9 @@ const [contratOdoo, setContratOdoo] = useState<
           id: generateId(),
           produitId: p?.id,
           ...(teinte ? { variantesChoisies: { [teinte.dimensionId]: teinte.valeur } } : {}),
-          description: (p ? designationProduit(p) : '') || ls.composant.libelle,
+          description: p
+            ? `${designationProduit(p)}${ls.couleur ? ` — ${ls.couleur}` : ''}`
+            : ls.composant.libelle,
           quantite,
           /* Des pavés se facturent au m², quoi qu'en dise la fiche Odoo
              (« Units ») : la quantité EST une surface. */
@@ -8224,7 +8241,11 @@ const [contratOdoo, setContratOdoo] = useState<
                                           )}
                                           {sys && (() => {
                                             const etroite = estBandeEtroite(i, l.quantite);
-                                            const kits = kitsPour(sys, surface, etroite);
+                                            /* Des hachures superposées font plus de mélanges que la
+                                               surface : on compte ceux du chiffrage. */
+                                            const kits = hachureDeLigne(i)
+                                              ? declinees.find(ls => ls.kits)?.kits
+                                              : kitsPour(sys, surface, etroite);
                                             /* Sur une bande, le mélange se compte en mètres
                                                linéaires : 5 m² ÷ 0,08 m = 62,5 ml. */
                                             const largeur = surfaceSysteme[i] == null
@@ -8238,6 +8259,27 @@ const [contratOdoo, setContratOdoo] = useState<
                                                 {mlParKit ? <> · <strong>{String(mlParKit).replace('.', ',')} ml par mélange</strong></> : null}
                                               </span>
                                             ) : null;
+                                          })()}
+                                          {/* HACHURES À DEUX TEINTES : deux poses au choix. */}
+                                          {hachureDeLigne(i) && (() => {
+                                            const [a, b] = hachureDeLigne(i)!;
+                                            const fr2 = (n: number) => String(Math.round(n * 1000) / 1000).replace('.', ',');
+                                            return (
+                                              <Select value={modeHachure[i] ?? 'superpose'}
+                                                onValueChange={v => setModeHachure(pr => ({ ...pr, [i]: v as ModeHachure }))}>
+                                                <SelectTrigger className="h-7 w-auto min-w-[17rem] text-[11px]">
+                                                  <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                  <SelectItem value="superpose" className="text-xs">
+                                                    {a} sur {fr2(surface)} m² + {b} par-dessus sur {fr2(surface / 2)} m²
+                                                  </SelectItem>
+                                                  <SelectItem value="moitie" className="text-xs">
+                                                    {a} sur {fr2(surface / 2)} m² + {b} sur {fr2(surface / 2)} m² (moitié chacun)
+                                                  </SelectItem>
+                                                </SelectContent>
+                                              </Select>
+                                            );
                                           })()}
                                           {sysRap.variantes.length > 1 && (
                                             <select
@@ -8349,6 +8391,7 @@ const [contratOdoo, setContratOdoo] = useState<
                                                     >
                                                       <span className="text-muted-foreground">{ls.composant.role} · </span>
                                                       {p ? <LienFiche produit={p} /> : ls.composant.libelle}
+                                                      {p && ls.couleur && <span className="text-primary"> — {ls.couleur}</span>}
                                                     </span>
                                                     <span className="w-20 shrink-0 text-right text-muted-foreground" title={ls.explication}>
                                                       {ls.quantiteKg ? `${ls.quantiteKg} ${libelleUnite(ls.composant.unite)}` : '—'}

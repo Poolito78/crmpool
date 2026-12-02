@@ -216,6 +216,34 @@ export interface LigneSysteme {
   explication: string;
   /** Nombre de petits mélanges, quand le composant se prépare en kits. */
   kits?: number;
+  /** La teinte d'un pigment de hachure (`lignesDeHachure`) : un par teinte. */
+  couleur?: string;
+}
+
+/**
+ * UNE LIGNE DE HACHURES, chiffrée comme deux zones (`zonesDeHachure`) puis
+ * ramenée à des lignes de système : composants communs additionnés, un
+ * pigment par teinte. Le pigment d'une teinte porte un identifiant propre
+ * (`<composant>:<zone>`) — deux teintes sans pigment dédié prennent chacune
+ * leurs pigments standards, sur deux lignes.
+ */
+export function lignesDeHachure(
+  systeme: Systeme,
+  surfaceM2: number,
+  teintes: [string, string],
+  mode: ModeHachure,
+  options: Parameters<typeof chiffrerZones>[2] & { bande?: boolean } = {},
+): LigneSysteme[] {
+  const { bande, ...reste } = options;
+  const zones = zonesDeHachure({ id: 'h', libelle: 'Hachures', surfaceM2, bande: !!bande }, teintes, mode);
+  return chiffrerZones(systeme, zones, reste).map(l => ({
+    composant: l.zone ? { ...l.composant, id: l.cle } : l.composant,
+    quantiteKg: l.quantiteKg,
+    contenants: l.contenants,
+    explication: l.explication,
+    ...(l.kits ? { kits: l.kits } : {}),
+    ...(l.zone?.couleur ? { couleur: l.zone.couleur } : {}),
+  }));
 }
 
 /**
