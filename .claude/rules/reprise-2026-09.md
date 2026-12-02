@@ -1485,3 +1485,66 @@ onglet Chrome (crmpool.vercel.app) pour dicter. »
 
 Traces console `[assistant vocal]` : micro ouvert / son reçu / fin du son /
 mots reconnus / erreurs / dictée envoyée. Utiles pour diagnostiquer un prochain incident.
+
+## Articles et étiquettes SNLC/SNLR : complétion (01 déc.)
+
+### SNLC10 et étiquettes SNLC
+
+**SNLC10** créé en base sur le modèle de SNLC5 : « SNLC 319 Concrete (10,08 Kg) »,
+20 kg de résine. Migration `20261201100000_snlc10.sql`.
+
+**Étiquettes SNLC** (dossier `ISOFLOOR\02 MARKETING\ETIQUETTES\SNLC`) :
+SNLC-025.pdf, SNLC-05.pdf, SNLC-1.pdf générées sur le modèle de SNLC_1.pdf.
+Générateur : `scripts/etiquettes/etiquettes_snlc.py`.
+
+**Règles arrêtées pour toutes les étiquettes SNLC :**
+- Pigments : **10 % du poids de résine** (l'étiquette originale SNLC_1 était à 8 % — corrigée).
+  Migration `20261201120000_pigment_10pct_snlc.sql` (système « Flowfast 319 Concrete » aussi corrigé).
+- Catalyst : au gramme inférieur ; au **dixième de gramme dès que l'arrondi retire > 5 % de la dose**.
+- Composition SNLC-025 en corps 7,8 (légèrement réduit pour tenir sur 2 lignes) : accepté.
+- Mention « * RAL 1024 x2 » recopiée telle quelle.
+
+**Poids SNLC1 corrigé** : 1,26 kg (était 1,165 kg — confusion avec SNLR-1). Migration `20261201140000_snlc1_poids.sql`.
+
+### Étiquettes SNLR
+
+**9 étiquettes** dans `ISOFLOOR\02 MARKETING\ETIQUETTES\SNLR`, sur le modèle visuel SNLC :
+SNLR_11, SNLR_5, SNLR_2, SNLR_1 (1,455 kg / 1,25 kg résine), SNLR-1 (1,165 kg / 1 kg),
+SNLR-05, SNLR-025, SNLR_AD, SNLR_T.
+Générateur : `scripts/etiquettes/etiquettes_snlr.py`.
+
+Différences par rapport au modèle SNLC :
+- **Ligne supplémentaire** « < 0°C + 404 Accelerator » (5,0 %).
+- **Surface : 1 kg/m²** pour tous, y compris AD et T (22,6 m² par kit de 22,65 kg).
+- Pigments à 10 % et règle Catalyst identiques aux SNLC.
+- ⚠️ **SNLR_1 ≠ SNLR-1** : SNLR_1 = article SNLR1 du CRM (1,455 kg / 1,25 kg résine) ;
+  SNLR-1 = petit kit (1,165 kg / 1 kg résine).
+
+**ETIQUETTE SNLR.xlsx corrigé** : feuilles SNLR5, SNLR2, SNLR1 avaient la composition de SNLR11 ;
+corrigées sur la résine de leur propre sac. Feuille SNLR11 inchangée.
+⚠️ Originaux sauvegardés dans le dossier temporaire de la session (`scratchpad\etiq\origine`).
+
+### Paliers de prix SNLR et SNLC dans le CRM (01 déc.)
+
+**14 articles** (SNLR-025 à SNLR11, SNLC-025 à SNLC10) ont maintenant un palier
+pour chaque quantité de **1 à 10 sacs** (SNLR1 garde en plus son palier à 20 sacs).
+
+Règles :
+- **SNLR et petits SNLC** (-025, -05, -1) : revendeur = (achat + 15 € ÷ qté) × 1,8 ; public = revendeur ÷ 0,7.
+- **SNLC1, SNLC2, SNLC5, SNLC10** : même courbe × 1,85, arrondie à 0,50 €.
+- Un palier n'est jamais plus cher que le précédent (SNLR5 : 20 € à 4 et 5 sacs).
+
+Migrations : `20261201160000_snlr11_paliers.sql` (SNLR11 recalculé — l'ancien 1 sac < 2 sacs),
+`20261201180000_paliers_snl_1_a_10.sql`.
+
+⚠️ **Points ouverts :**
+- Main d'œuvre QRM à confirmer pour SNLR1, SNLR-1, SNLR-05, SNLR-025 et SNLC1, SNLC-1, SNLC-05, SNLC-025.
+- **Paliers de SNLR1 calculés sur l'ancien achat de 2,70 €** (fiche à 2,86 €) : incohérence gardée pour homogénéité, à corriger quand QRM confirme.
+- **HDK N20 : 4 g/kg** de résine dans nos fiches et étiquettes ; tarif QRM dit 2 g/kg → à clarifier avec QRM.
+- **Formules SNLR AD et SNLR T** (sacs de 5,825 kg × 2 par 10 kg résine) : composition propre non encore transmise à Odoo.
+
+### Mail nomenclatures Odoo
+
+Mail rédigé prêt à envoyer (destinataire = personne chargée des nomenclatures Odoo) :
+formules SNLR (1,165 kg/kg résine) et SNLC (0,504 kg/kg résine), niveaux vrac (SNLR775 / SNLC1200)
+et sacs, prix QRM par sac, paliers 1 à 10. Hors Odoo : rien n'a été écrit dans Odoo.
