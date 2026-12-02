@@ -696,6 +696,18 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   « à peser ». Vérifié en production : 32 m² en 2 m² = 16 mélanges de 25 ml,
   16 SNLC-1, 16 PIGMENT02, 1 seau de 319. Ligne système seulement (pas les
   zones du système du document).
+- **Deux couleurs sur une ligne système** (« Passages piétons (jaune et
+  noir) ») = deux pigments, comme une hachure (`hachureDeLigne` lit
+  `couleursDansTexte`). **Chaque pigment affiche son RAL, modifiable**
+  (`ChampRalTeinte`, état `ralTeinte`) : écrit dans la demande, sinon celui
+  des devis réalisés (`ralDeCouleur` : jaune 1023, noir 9005) ; la ligne de
+  devis part avec cette teinte. « Pigments standards (0,25 kg) » des deux
+  systèmes 319 Concrete rattachés à PIGMENT025 (migration `20261202140000`).
+  Vérifié en production le 02/12.
+- **Devis modèles** : FLOWFAST 107 à **0,5 kg/m²** là où le modèle n'avait
+  pas de dosage (règle du 02/12, migration `20261202160000`, 11 lignes) ;
+  `roleDe` (`systemesDevis.ts`) lit « pigment » en mot entier — la résine
+  « 319 … UNPIGMENTED » se dédoublait par teinte de zone (BC UNI 3-5 mm).
 - **Hachures à deux teintes** (`hachureDansTexte` → `ZoneDemande.hachure`,
   `zonesDeHachure`) : « hachures jaune/noir » sur une zone du système du
   document se pose au choix — 1re teinte sur toute la surface + 2de
