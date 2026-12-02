@@ -5746,7 +5746,10 @@ const [contratOdoo, setContratOdoo] = useState<
           /* La surface et le dosage restent portés par la ligne : le devis
              peut ainsi se recalculer si la surface change, et le chargé
              d'affaires lit d'où sort la quantité. */
-          surfaceM2: surface,
+          /* Hachures superposées : le noir ne couvre que la moitié, le primaire
+             que le sol — la surface de chaque ligne est celle de SA quantité. */
+          surfaceM2: ls.quantiteKg > 0 && ls.composant.consommation
+            ? Math.round(ls.quantiteKg / ls.composant.consommation * 1000) / 1000 : surface,
           consommation: ls.composant.consommation,
           /* Un système est une mise en œuvre Flowcrete : un composant sans
              article part en négoce ISOFLOOR (NEG.SH.ISO), pas ISOSIGN. */
@@ -5962,10 +5965,13 @@ const [contratOdoo, setContratOdoo] = useState<
           tva: p?.tva ?? 20,
           remise: 0,
           consommation: ls.composant.consommation,
-          /* Vendu au m² : la surface posée reste sur la ligne, le coût
-             chantier la compte au lieu des m² entiers commandés. */
-          ...(ls.composant.unite === 'm2' && ls.quantiteKg > 0
-            ? { surfaceM2: Math.round(ls.quantiteKg / (ls.composant.consommation || 1) * 1000) / 1000 } : {}),
+          /* LA SURFACE DE LA LIGNE, celle d'où sort sa quantité : kg ÷ dosage
+             (13 kg de primaire à 0,5 = 26 m², les seules zones qui en
+             reçoivent). Sans elle, le devis n'offrait ni « Qté auto » ni
+             « Qté chantier » (DEV-2026-219, 02/12). Vendu au m², c'est la
+             surface posée, que le coût chantier compte. */
+          ...(ls.quantiteKg > 0 && ls.composant.consommation
+            ? { surfaceM2: Math.round(ls.quantiteKg / ls.composant.consommation * 1000) / 1000 } : {}),
           ...(p ? {} : { gamme: 'ISOFLOOR' }),
           note: noteDeComposant(sys, ls.composant, ls.explication),
         };
