@@ -80,11 +80,13 @@ import {
 } from '@/lib/panneauxSurPlan';
 import { PanneauxPlanEncart } from '@/components/PanneauxPlanEncart';
 import { lireDevisOdoo } from '@/lib/devisOdooPdf';
+import { ralDeCouleur } from '@/lib/demandeTeintes';
+import { getRalInfo, libelleTeinte } from '@/lib/ralColors';
 import { prixAppris, useMemoirePrix } from '@/lib/memoirePrix';
 import { useMemoireArticles, produitDeMemoire, retenirArticle, oublierDemande, souvenirDe, estDemandeRetiree, IGNORER_DEMANDE, type MemoireArticle } from '@/lib/memoireArticles';
 import ComparaisonDevisRealise from '@/components/ComparaisonDevisRealise';
 import {
-  useSystemes, declinerSysteme, kitsPour, chiffrerZones, libelleUnite, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure, taillesDeMelange, sachetsParMelange,
+  useSystemes, declinerSysteme, kitsPour, chiffrerZones, libelleUnite, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure, taillesDeMelange, sachetsParMelange, estPigment,
   type ModeHachure,
   type Systeme, type LigneSysteme, type ZoneSysteme, type LigneChiffreeSysteme,
 } from '@/lib/systemes';
@@ -97,7 +99,7 @@ import SystemeIntrouvable from '@/components/SystemeIntrouvable';
 import { fusionnerSystemes, noteDeComposant, systemesDeDevis } from '@/lib/systemesDevis';
 import {
   rapprocherSysteme, nomsCandidats, systemeImpose, composantDemande, precisionDemande, surfaceDeDemande, zoneDeDemande,
-  lineaireDeDemande, surfaceDepuisLineaire, estDemandeDeBande, surfaceDeBande, couleurDansTexte, hachureDansTexte,
+  lineaireDeDemande, surfaceDepuisLineaire, estDemandeDeBande, surfaceDeBande, couleurDansTexte, couleursDansTexte,
   type RapprochementSysteme, type ZoneDemande,
 } from '@/lib/rapprochementSysteme';
 import {
@@ -181,6 +183,32 @@ function LienFiche({ produit }: { produit: Produit }) {
     >
       {designationProduit(produit)}
     </a>
+  );
+}
+
+/**
+ * LA COULEUR D'UN PIGMENT ET SON RAL, À PRÉCISER (02/12) : pastille, couleur,
+ * et le RAL proposé (jaune 1023, noir 9005 — ceux des devis réalisés),
+ * modifiable. Vide = « RAL ? », la ligne partira sans teinte.
+ */
+function ChampRalTeinte({ couleur, ral, onChange }: {
+  couleur: string; ral?: string; onChange: (v: string) => void;
+}) {
+  const info = ral ? getRalInfo(`RAL ${ral}`) : undefined;
+  return (
+    <span className="flex shrink-0 items-center gap-1 rounded bg-primary/10 px-1 text-primary"
+      title={ral ? libelleTeinte(`RAL ${ral}`) ?? `RAL ${ral}` : 'RAL à préciser'}>
+      <span className="h-3 w-3 rounded-full border border-border" style={{ background: info?.hex ?? 'transparent' }} />
+      {couleur} · RAL
+      <input
+        value={ral ?? ''}
+        placeholder="?"
+        inputMode="numeric"
+        maxLength={4}
+        onChange={e => onChange(e.target.value.replace(/\D/g, ''))}
+        className={`h-5 w-11 rounded border bg-background px-1 text-[11px] ${ral ? 'text-foreground' : 'border-warning'}`}
+      />
+    </span>
   );
 }
 
@@ -946,6 +974,8 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
   const [largeurBande, setLargeurBande] = useState<Record<number, number>>({});
   /** Taille d'un petit mélange choisie, en m² (2, 1, 0,5). Absente : celle de la fiche. */
   const [tailleMelange, setTailleMelange] = useState<Record<number, number>>({});
+  /** RAL d'un pigment saisi à l'écran. Clé : « <rang ou doc>:<couleur> ». Vide = à préciser. */
+  const [ralTeinte, setRalTeinte] = useState<Record<string, string>>({});
   /** Composants facultatifs cochés. Clé : « <indice>:<id du composant> ». */
   const [optionsSysteme, setOptionsSysteme] = useState<Record<string, boolean>>({});
   /** Variante choisie pour le système nommé une fois pour tout le document. */
@@ -1701,7 +1731,7 @@ const [contratOdoo, setContratOdoo] = useState<
     odooDOfficeRef.current = new Set();
     setQuantiteManuelle({}); setPrixManuel({});
     setVarianteSysteme({}); setSurfaceSysteme({}); setLargeurBande({}); setOptionsSysteme({}); setVarianteDocument('');
-    setSystemeDocumentManuel(''); setModeHachure({}); setTailleMelange({});
+    setSystemeDocumentManuel(''); setModeHachure({}); setTailleMelange({}); setRalTeinte({});
     setSystemeManuel({}); setNoteSysteme({});
     setLibelleManuel({}); setRetraitLigne({});
     /* Les options d'ensemble sont indexées sur le RANG de la ligne : gardées
@@ -3065,11 +3095,36 @@ const [contratOdoo, setContratOdoo] = useState<
       ?? surfaceDeDemande(systemesDetectes.get(i), quantite),
   [surfaceSysteme, systemesDetectes, bandeDeLigne, lineaireDeLigne]);
 
-  /** Les deux teintes d'une ligne système de hachures (« hachures jaune/noir »). */
+  /**
+   * Les deux teintes d'une ligne système : « hachures jaune/noir », mais aussi
+   * « Passages piétons (jaune et noir) » (02/12) — deux couleurs nommées, deux
+   * pigments, posés au choix (superposé ou moitié chacun).
+   */
   const hachureDeLigne = useCallback((i: number): [string, string] | undefined => {
     const l = result?.lignes?.[i];
-    return l && systemesDetectes.has(i) ? hachureDansTexte(texteDemande(l, i)) : undefined;
+    if (!l || !systemesDetectes.has(i)) return undefined;
+    const c = couleursDansTexte(texteDemande(l, i));
+    return c.length === 2 ? [c[0], c[1]] : undefined;
   }, [result, systemesDetectes, texteDemande]);
+
+  /**
+   * LE RAL D'UNE TEINTE DE PIGMENT (02/12), à préciser : celui saisi à l'écran,
+   * sinon celui que la demande écrit (autant de RAL que de couleurs, dans
+   * l'ordre), sinon le RAL que les devis réalisés emploient pour cette couleur
+   * (`ralDeCouleur` : jaune → 1023, noir → 9005). `cle` = rang de ligne, ou
+   * « doc » pour le système du document.
+   */
+  const ralDeTeinte = useCallback((cle: string, couleur: string, texteLigne?: string): string | undefined => {
+    const saisi = ralTeinte[`${cle}:${couleur}`];
+    if (saisi !== undefined) return /^\d{4}$/.test(saisi) ? saisi : undefined;
+    if (texteLigne) {
+      const couleurs = couleursDansTexte(texteLigne);
+      const rals = ralsNommes(texteLigne);
+      const k = couleurs.indexOf(couleur);
+      if (k >= 0 && rals.length === couleurs.length) return rals[k];
+    }
+    return ralDeCouleur(couleur, devis, id => produitParId(produits, id))?.ral;
+  }, [ralTeinte, devis, produits]);
 
   /** Une bande (≤ 0,15 m) se prépare en petits mélanges, tracé écrit ou largeur saisie. */
   const estBandeEtroite = useCallback((i: number, quantite?: number | null) =>
@@ -3092,7 +3147,12 @@ const [contratOdoo, setContratOdoo] = useState<
     const taille = tailleMelange[i];
     const plusPetit = !!taille && !!fiche.surfaceKitM2 && taille < fiche.surfaceKitM2;
     const sys: Systeme = plusPetit ? { ...fiche, surfaceKitM2: taille } : fiche;
-    const finir = (lignes: LigneSysteme[]) => (plusPetit ? sachetsParMelange(lignes, taille, produits) : lignes);
+    /* Chaque pigment porte sa couleur : celle de son rôle (« pigment jaune »),
+       sinon celle que la ligne nomme — c'est elle qui choisit le RAL. */
+    const couleurLigne = result?.lignes?.[i] ? couleurDansTexte(texteDemande(result.lignes[i], i)) : undefined;
+    const finir = (lignes: LigneSysteme[]) => (plusPetit ? sachetsParMelange(lignes, taille, produits) : lignes)
+      .map(ls => (ls.couleur || !estPigment(ls.composant) ? ls
+        : { ...ls, ...((teinteDuComposant(ls.composant) ?? couleurLigne) ? { couleur: teinteDuComposant(ls.composant) ?? couleurLigne } : {}) }));
     const retenus = new Set(
       sys.composants
         .filter(c => !c.obligatoire && optionRetenue(i, c.role)(c))
@@ -3122,7 +3182,7 @@ const [contratOdoo, setContratOdoo] = useState<
       bande: estBandeEtroite(i, quantite),
       poidsParProduit,
     }));
-  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, estBandeEtroite, hachureDeLigne, modeHachure, tailleMelange]);
+  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, estBandeEtroite, hachureDeLigne, modeHachure, tailleMelange, result, texteDemande]);
 
   /** La taille de mélange retenue pour une ligne, en m² : la sienne, sinon celle de la fiche. */
   const tailleMelangeDe = useCallback((i: number): number | undefined => {
@@ -5659,7 +5719,9 @@ const [contratOdoo, setContratOdoo] = useState<
            pas 135 kg. Sans article rattaché, la fiche ne dit pas le contenant :
            la ligne reste en kilogrammes et son prix est à saisir. */
         const quantite = quantiteComposant(i, ls);
-        const teinte = teinteDemandee(p, ral);
+        /* Un pigment de couleur prend le RAL de SA couleur (jaune 1023, noir
+           9005, à préciser à l'écran) ; le reste, le RAL de la ligne. */
+        const teinte = teinteDemandee(p, ls.couleur ? ralDeTeinte(String(i), ls.couleur, texteDemande(l, i)) : ral);
         if (teinte && !teinte.auNuancier && p) teintesHorsNuancier.add(`${teinte.valeur} — ${designationProduit(p)}`);
         if (teinte?.delai?.tier === 2) teintesTier2.add(`${teinte.valeur} : ${teinte.delai.delai}, minimum ${teinte.delai.minimum}`);
         return {
@@ -5867,9 +5929,13 @@ const [contratOdoo, setContratOdoo] = useState<
       });
       const composants = chiffrageDocument.map((ls): LigneDevis => {
         const p = produitDocument(ls);
+        /* Le pigment d'une zone prend le RAL de sa couleur, à préciser à l'écran. */
+        const couleur = ls.zone?.couleur;
+        const teinte = couleur && estPigment(ls.composant) ? teinteDemandee(p, ralDeTeinte('doc', couleur)) : undefined;
         return {
           id: generateId(),
           produitId: p?.id,
+          ...(teinte ? { variantesChoisies: { [teinte.dimensionId]: teinte.valeur } } : {}),
           description: p
             ? `${designationProduit(p)}${ls.zone ? ` — ${ls.zone.couleur ?? ls.zone.libelle}` : ''}`
             : ls.libelle,
@@ -7917,11 +7983,17 @@ const [contratOdoo, setContratOdoo] = useState<
                                                 {p ? <LienFiche produit={p} /> : ls.libelle}
                                               </span>
                                               {/* La teinte d'un pigment, hors du libellé tronqué. */}
-                                              {ls.zone && (
+                                              {ls.zone && (ls.zone.couleur && estPigment(ls.composant) ? (
+                                                <ChampRalTeinte
+                                                  couleur={ls.zone.couleur}
+                                                  ral={ralDeTeinte('doc', ls.zone.couleur)}
+                                                  onChange={v => setRalTeinte(pr => ({ ...pr, [`doc:${ls.zone!.couleur}`]: v }))}
+                                                />
+                                              ) : (
                                                 <span className="shrink-0 rounded bg-primary/10 px-1 text-primary">
                                                   {ls.zone.couleur ?? ls.zone.libelle}
                                                 </span>
-                                              )}
+                                              ))}
                                               <span className="w-48 shrink-0 truncate text-right text-muted-foreground" title={ls.explication}>
                                                 {ls.kits ? `${ls.kits} kit(s) · ` : ''}{ls.quantiteKg ? `${ls.quantiteKg} ${libelleUnite(ls.composant.unite)}` : '—'}
                                               </span>
@@ -8434,7 +8506,11 @@ const [contratOdoo, setContratOdoo] = useState<
                                                       {p ? <LienFiche produit={p} /> : ls.composant.libelle}
                                                     </span>
                                                     {ls.couleur && (
-                                                      <span className="shrink-0 rounded bg-primary/10 px-1 text-primary">{ls.couleur}</span>
+                                                      <ChampRalTeinte
+                                                        couleur={ls.couleur}
+                                                        ral={ralDeTeinte(String(i), ls.couleur, texteDemande(l, i))}
+                                                        onChange={v => setRalTeinte(pr => ({ ...pr, [`${i}:${ls.couleur}`]: v }))}
+                                                      />
                                                     )}
                                                     <span className="w-20 shrink-0 text-right text-muted-foreground" title={ls.explication}>
                                                       {ls.quantiteKg ? `${ls.quantiteKg} ${libelleUnite(ls.composant.unite)}` : '—'}

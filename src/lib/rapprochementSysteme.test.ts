@@ -438,3 +438,11 @@ describe('hachures à deux teintes (02/12)', () => {
     expect(hachureDansTexte('Hachures jaunes')).toBeUndefined();
   });
 });
+
+describe('deux couleurs nommées sur une ligne (02/12)', () => {
+  it('« Passages piétons (jaune et noir) » nomme deux teintes, dans l\'ordre', async () => {
+    const { couleursDansTexte } = await import('./rapprochementSysteme');
+    expect(couleursDansTexte('Passages piétons (jaune et noir)')).toEqual(['jaune', 'noir']);
+    expect(couleursDansTexte('Bandes de délimitation (jaune)')).toEqual(['jaune']);
+  });
+});
