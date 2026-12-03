@@ -290,11 +290,17 @@ export function kitsParDefautHachure(
  * un mélange de 5 m² fait 62,5 ml : trop pour être posé avant de prendre sur
  * un chantier morcelé. 2 m² = 1 kg de résine = un sachet SNLC-1 ; 1 m² =
  * SNLC-05 ; 0,5 m² = SNLC-025 — les petites charges du calculateur Flowfast.
+ *
+ * ET DES MÉLANGES PLUS GRANDS (03/12) : 10, 20 et 40 m², soit 5, 10 et 20 kg
+ * de résine — un sachet SNLC2, SNLC5 ou SNLC10 par mélange. Jamais au-delà du
+ * plafond de la fiche (`kitSurfaceMaxM2`).
  */
-export function taillesDeMelange(systeme: Pick<Systeme, 'surfaceKitM2'>): number[] {
+export function taillesDeMelange(systeme: Pick<Systeme, 'surfaceKitM2'> & Partial<Pick<Systeme, 'kitSurfaceMaxM2'>>): number[] {
   const s = systeme.surfaceKitM2;
   if (!s || !(s > 0)) return [];
-  return [s, ...[2, 1, 0.5].filter(t => t < s)];
+  const max = systeme.kitSurfaceMaxM2;
+  const grands = [40, 20, 10].filter(t => t > s && (max == null || t <= max));
+  return [...grands, s, ...[2, 1, 0.5].filter(t => t < s)];
 }
 
 /** Un article du catalogue, réduit à ce que le choix d'un sachet demande. */
@@ -307,17 +313,19 @@ export interface ArticleSachet {
 /**
  * Les familles de sachets dosés « un par mélange », reconnues à la
  * référence : charges SNLC du Flowfast 319 Concrete (SNLC-1 0,504 kg,
- * SNLC-05, SNLC-025, SNLC1 1,26 kg) et pigments (PIGMENT02, PIGMENT05…).
+ * SNLC-05, SNLC-025, SNLC1 1,26 kg, SNLC2, SNLC5, SNLC10 10,08 kg) et
+ * pigments (PIGMENT02, PIGMENT05, PIGMENTKG, PIGMENT2KG…).
  */
 const FAMILLES_SACHETS: readonly { composant: (c: SystemeComposant) => boolean; reference: RegExp }[] = [
   { composant: c => /\bcharge\b/i.test(c.role) && /\bsnl\b|\bsnlc\b/i.test(c.libelle), reference: /^SNLC-?\d/i },
-  { composant: c => estPigment(c), reference: /^PIGMENT\d/i },
+  { composant: c => estPigment(c), reference: /^PIGMENT(?:\d|KG)/i },
 ];
 
 /**
- * UN SACHET DOSÉ PAR MÉLANGE, quand le mélange est plus petit que celui de la
- * fiche : 16 mélanges de 2 m² prennent 16 sachets SNLC-1 de 0,504 kg, pas
- * 7 sacs de 1,255 kg à partager à la balance.
+ * UN SACHET DOSÉ PAR MÉLANGE, quelle que soit sa taille : 16 mélanges de
+ * 2 m² prennent 16 sachets SNLC-1 de 0,504 kg, pas 7 sacs de 1,255 kg à
+ * partager à la balance ; un mélange de 5 m² prend un SNLC1 (1,26 kg), un de
+ * 40 m² un SNLC10 (10,08 kg).
  *
  * Le sachet se trouve au catalogue par sa FAMILLE (référence) et son POIDS,
  * à 2 % près de la dose d'un mélange. Aucun sachet de ce poids : la ligne

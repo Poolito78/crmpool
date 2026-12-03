@@ -499,12 +499,36 @@ describe('mélanges plus petits que la fiche (02/12)', () => {
     { id: 'p02', reference: 'PIGMENT02', poids: 0.2 },
     { id: 'p05', reference: 'PIGMENT05', poids: 0.5 },
     { id: 'p015', reference: 'PIGMENT015', poids: 0.15 },
+    { id: 'snlc2', reference: 'SNLC2', poids: 2.52 },
+    { id: 'snlc5', reference: 'SNLC5', poids: 5.04 },
+    { id: 'snlc10', reference: 'SNLC10', poids: 10.08 },
+    { id: 'pkg', reference: 'PIGMENTKG', poids: 1 },
+    { id: 'p2kg', reference: 'PIGMENT2KG', poids: 2 },
   ];
   const poids = (id?: string) => CATALOGUE.find(a => a.id === id)?.poids;
 
-  it('propose la taille de la fiche puis 2, 1 et 0,5 m²', () => {
-    expect(taillesDeMelange(MARQUAGE)).toEqual([5, 2, 1, 0.5]);
+  it('propose 40, 20, 10 m², la taille de la fiche, puis 2, 1 et 0,5 m²', () => {
+    expect(taillesDeMelange(MARQUAGE)).toEqual([40, 20, 10, 5, 2, 1, 0.5]);
+    expect(taillesDeMelange({ surfaceKitM2: 5, kitSurfaceMaxM2: 20 })).toEqual([20, 10, 5, 2, 1, 0.5]);
     expect(taillesDeMelange({ surfaceKitM2: undefined })).toEqual([]);
+  });
+
+  it('mélanges de la fiche (5 m²) : un SNLC1 de 1,26 kg par mélange', () => {
+    const declinees = declinerSysteme(MARQUAGE, 32, { bande: true, poidsParProduit: poids });
+    const charge = sachetsParMelange(declinees, 5, CATALOGUE).find(x => /charge/.test(x.composant.role))!;
+    expect(charge.composant.produitId).toBe('snlc1');
+    expect(charge.contenants).toBe(7);
+  });
+
+  it('mélanges de 40 m² : SNLC10 et un seau de 20 kg par mélange ; 10 m² : SNLC2 et PIGMENTKG', () => {
+    const d40 = declinerSysteme({ ...MARQUAGE, surfaceKitM2: 40 }, 80, { bande: true, poidsParProduit: poids });
+    const l40 = sachetsParMelange(d40, 40, CATALOGUE);
+    const ch40 = l40.find(x => /charge/.test(x.composant.role))!;
+    expect(ch40).toMatchObject({ kits: 2, contenants: 2 });
+    expect(ch40.composant.produitId).toBe('snlc10');
+    const l10 = sachetsParMelange(declinerSysteme({ ...MARQUAGE, surfaceKitM2: 10 }, 30, { bande: true, poidsParProduit: poids }), 10, CATALOGUE);
+    expect(l10.find(x => /charge/.test(x.composant.role))!.composant.produitId).toBe('snlc2');
+    expect(l10.find(x => /pigment/.test(x.composant.role))!.composant.produitId).toBe('pkg');
   });
 
   it('32 m² en mélanges de 2 m² : 16 mélanges, un SNLC-1 et un PIGMENT02 par mélange', () => {

@@ -3390,17 +3390,20 @@ const [contratOdoo, setContratOdoo] = useState<
   const lignesSystemeDe = useCallback((i: number, quantite?: number | null): LigneSysteme[] => {
     const fiche = systemeDeLigne(i);
     if (!fiche) return [];
-    /* UN MÉLANGE PLUS PETIT QUE CELUI DE LA FICHE (2, 1 ou 0,5 m²) : plus de
-       mélanges, et un sachet dosé par mélange (`sachetsParMelange`). */
+    /* UN AUTRE MÉLANGE QUE CELUI DE LA FICHE (40, 20, 10, 2, 1 ou 0,5 m²) :
+       plus ou moins de mélanges, et un sachet dosé par mélange
+       (`sachetsParMelange`) — SNLC10 pour 40 m², SNLC1 pour les 5 m² de la fiche. */
     const taille = tailleMelange[i];
-    const plusPetit = !!taille && !!fiche.surfaceKitM2 && taille < fiche.surfaceKitM2;
-    const sys: Systeme = plusPetit ? { ...fiche, surfaceKitM2: taille } : fiche;
+    const autreTaille = !!taille && !!fiche.surfaceKitM2 && taille !== fiche.surfaceKitM2;
+    const sys: Systeme = autreTaille ? { ...fiche, surfaceKitM2: taille } : fiche;
     /* Chaque pigment porte sa couleur : celle de son rôle (« pigment jaune »),
        sinon celle que la ligne nomme — c'est elle qui choisit le RAL. */
     const couleurLigne = (result?.lignes?.[i] ? couleurDansTexte(texteDemande(result.lignes[i], i)) : undefined)
       /* Flèches et pictogrammes sans couleur écrite : blanc (règle du 03/12). */
       ?? (signaletiqueDeLigne(i, quantite) ? 'blanc' : undefined);
-    const finir = (lignes: LigneSysteme[]) => (plusPetit ? sachetsParMelange(lignes, taille, produits) : lignes)
+    /* Le nombre de kits choisi teinte par teinte, s'il fait le chiffrage. */
+    const parTeinte = kitsParTeinte(i, quantite);
+    const finir = (lignes: LigneSysteme[]) => (sys.surfaceKitM2 && !parTeinte ? sachetsParMelange(lignes, sys.surfaceKitM2, produits) : lignes)
       .filter(ls => !composantsRetires[`${i}:${ls.composant.id}`])
       .map(ls => (ls.couleur || !estPigment(ls.composant) ? ls
         : { ...ls, ...((teinteDuComposant(ls.composant) ?? couleurLigne) ? { couleur: teinteDuComposant(ls.composant) ?? couleurLigne } : {}) }));
@@ -3420,8 +3423,6 @@ const [contratOdoo, setContratOdoo] = useState<
     /* HACHURES JAUNE/NOIR sur la ligne : deux teintes, posées au choix — la
        1re partout et la 2de par-dessus sur la moitié, ou moitié chacune. */
     const hachure = hachureDeLigne(i);
-    /* Le nombre de kits choisi teinte par teinte, s'il fait le chiffrage. */
-    const parTeinte = kitsParTeinte(i, quantite);
     if (hachure) {
       return finir(lignesDeHachure(sys, surfaceDeLigne(i, quantite), hachure, modeHachure[i] ?? 'superpose', {
         conditionnelsRetenus: retenus, poidsParProduit, bande: enKits(i, quantite),
@@ -3443,7 +3444,7 @@ const [contratOdoo, setContratOdoo] = useState<
   const tailleMelangeDe = useCallback((i: number): number | undefined => {
     const fiche = systemeDeLigne(i);
     const t = tailleMelange[i];
-    return t && fiche?.surfaceKitM2 && t < fiche.surfaceKitM2 ? t : fiche?.surfaceKitM2;
+    return t && fiche?.surfaceKitM2 ? t : fiche?.surfaceKitM2;
   }, [systemeDeLigne, tailleMelange]);
 
   /**
@@ -4850,6 +4851,8 @@ const [contratOdoo, setContratOdoo] = useState<
     if (!sys || !zonesDocument.length) return [];
     const retenus = new Set(
       sys.composants.filter(c => !c.obligatoire && optionsSysteme[`doc:${c.id}`]).map(c => c.id));
+    /* Une ligne retirée d'une croix sort de l'écran, du total, du port et du
+       devis ; « Retirés : » la rétablit. */
     return chiffrerZones(sys, zonesDocument, {
       conditionnelsRetenus: retenus,
       poidsParProduit: (produitId) => {
@@ -4857,8 +4860,8 @@ const [contratOdoo, setContratOdoo] = useState<
         const p = produitParId(produits, produitId);
         return p?.poids && p.poids > 0 ? p.poids : undefined;
       },
-    });
-  }, [systemeDuDocument, zonesDocument, optionsSysteme, produits]);
+    }).filter(ls => !composantsRetires[`doc:${ls.cle}`]);
+  }, [systemeDuDocument, zonesDocument, optionsSysteme, produits, composantsRetires]);
 
   const quantiteDocument = useCallback((ls: LigneChiffreeSysteme) =>
     quantiteManuelle[`doc:${ls.cle}`] ?? ls.contenants ?? Math.round(ls.quantiteKg * 100) / 100,
@@ -8320,9 +8323,41 @@ const [contratOdoo, setContratOdoo] = useState<
                                                   ? <>{formatMontant(pu)} → <strong className="text-foreground">{formatMontant(pu * q)}</strong></>
                                                   : <span className="text-destructive">sans article — prix à saisir</span>}
                                               </span>
+                                              <button
+                                                type="button"
+                                                title="Retirer cette ligne du devis"
+                                                className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                                onClick={() => setComposantsRetires(pr => ({
+                                                  ...pr,
+                                                  [cle]: `${ls.composant.role} · ${p ? designationProduit(p) : ls.libelle}${ls.zone ? ` (${ls.zone.couleur ?? ls.zone.libelle})` : ''}`,
+                                                }))}
+                                              >
+                                                <X className="h-3.5 w-3.5" />
+                                              </button>
                                             </div>
                                           );
                                         })}
+                                        {(() => {
+                                          const retires = Object.entries(composantsRetires).filter(([k]) => k.startsWith('doc:'));
+                                          if (!retires.length) return null;
+                                          return (
+                                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">
+                                              <span>Retiré{retires.length > 1 ? 's' : ''} :</span>
+                                              {retires.map(([k, libelle]) => (
+                                                <button
+                                                  key={k}
+                                                  type="button"
+                                                  title="Rétablir cette ligne"
+                                                  className="line-through decoration-muted-foreground/60 hover:text-primary hover:no-underline"
+                                                  onClick={() => setComposantsRetires(pr => { const n = { ...pr }; delete n[k]; return n; })}
+                                                >
+                                                  {libelle}
+                                                </button>
+                                              ))}
+                                              <span className="text-[10px]">(clic = rétablir)</span>
+                                            </div>
+                                          );
+                                        })()}
                                       </div>
 
                                       <div className="flex items-center justify-between border-t border-primary/20 pt-1">
@@ -8719,7 +8754,7 @@ const [contratOdoo, setContratOdoo] = useState<
                                               ? ` · ${String(Math.round(m2 / largeur * 10) / 10).replace('.', ',')} ml` : '';
                                             const tailles = taillesDeMelange(sys);
                                             if (!kits && !(kiloPossible && auKilo[i])) return null;
-                                            /* DES KITS PLUS PETITS : 2, 1 ou 0,5 m², un sachet
+                                            /* DES KITS PLUS GRANDS OU PLUS PETITS : 40 à 0,5 m², un sachet
                                                SNLC dosé par kit ; ou le grand mélange au kilo. */
                                             /* LE NOMBRE DE KITS PAR TEINTE (03/12) : d'office sur des
                                                hachures, au choix ailleurs. */

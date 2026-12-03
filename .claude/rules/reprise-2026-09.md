@@ -696,6 +696,10 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   « à peser ». Vérifié en production : 32 m² en 2 m² = 16 mélanges de 25 ml,
   16 SNLC-1, 16 PIGMENT02, 1 seau de 319. Ligne système seulement (pas les
   zones du système du document).
+  **Et plus grands** (03/12) : 10, 20, 40 m² (5, 10, 20 kg de résine) →
+  SNLC2, SNLC5, SNLC10, pigment PIGMENT05 / PIGMENTKG / PIGMENT2KG, jamais
+  au-delà de `kit_surface_max_m2`. Le sachet se cherche **à toutes les
+  tailles**, celle de la fiche comprise : 5 m² → SNLC1 (1,26 kg).
 - **Kits par défaut, même au-delà de 50 m²** (03/12, `enKits`, état `auKilo`) :
   100 m² de 319 Concrete = « 20 kits de 5 m² à réaliser par kit », repris dans
   l'en-tête du groupe au devis ; « au kilo (grand mélange) » reste au choix
@@ -742,7 +746,9 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   retirée). Les tailles affichent les m² à l'unité et le total.
 - **× sur chaque composant d'une ligne système** (`composantsRetires`) : la
   ligne sort de l'écran, du total et du devis ; « Retirés : … » la rétablit
-  d'un clic (outillage de la fiche, etc.).
+  d'un clic (outillage de la fiche, etc.). Aussi sur le **système du
+  document** (03/12, clé `doc:{cle}`, filtrée dans `chiffrageDocument` :
+  total, port et devis suivent).
 - **Deux couleurs sur une ligne système** (« Passages piétons (jaune et
   noir) ») = deux pigments, comme une hachure (`hachureDeLigne` lit
   `couleursDansTexte`). **Chaque pigment affiche son RAL, modifiable**
