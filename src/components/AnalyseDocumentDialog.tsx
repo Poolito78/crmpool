@@ -86,8 +86,8 @@ import { prixAppris, useMemoirePrix } from '@/lib/memoirePrix';
 import { useMemoireArticles, produitDeMemoire, retenirArticle, oublierDemande, souvenirDe, estDemandeRetiree, IGNORER_DEMANDE, type MemoireArticle } from '@/lib/memoireArticles';
 import ComparaisonDevisRealise from '@/components/ComparaisonDevisRealise';
 import {
-  useSystemes, declinerSysteme, kitsPour, chiffrerZones, libelleUnite, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure, taillesDeMelange, sachetsParMelange, estPigment, kitsParDefautHachure,
-  type ModeHachure,
+  useSystemes, declinerSysteme, kitsPour, chiffrerZones, libelleUnite, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure, taillesDeMelange, sachetsParMelange, estPigment, kitsParDefautHachure, conditionnementsPossibles, imposerConditionnement,
+  type ModeHachure, type SystemeComposant,
   type Systeme, type LigneSysteme, type ZoneSysteme, type LigneChiffreeSysteme,
 } from '@/lib/systemes';
 import { ressembleASysteme } from '@/lib/fichesSysteme';
@@ -1077,6 +1077,12 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
    * un manchon de la fiche n'a pas à partir sur chaque devis.
    */
   const [composantsRetires, setComposantsRetires] = useState<Record<string, string>>({});
+  /**
+   * Le conditionnement choisi pour un composant (03/12) : un autre sachet du
+   * catalogue, ou un gros contenant pesé sur place (`imposerConditionnement`).
+   * Clé : `{i}:{composant.id}` (ligne système) ou `doc:{cle}` (système du document).
+   */
+  const [conditionnementChoisi, setConditionnementChoisi] = useState<Record<string, string>>({});
   /** Chiffrage au kilo (grand mélange) choisi au lieu des kits, par ligne. */
   const [auKilo, setAuKilo] = useState<Record<number, boolean>>({});
   /**
@@ -1922,7 +1928,7 @@ const [contratOdoo, setContratOdoo] = useState<
     odooDOfficeRef.current = new Set();
     setQuantiteManuelle({}); setPrixManuel({});
     setVarianteSysteme({}); setSurfaceSysteme({}); setLargeurBande({}); setTailleSignaletique({}); setCouleurZone({}); setPaireSignaletique({}); setOptionsSysteme({}); setVarianteDocument('');
-    setSystemeDocumentManuel(''); setModeHachure({}); setTailleMelange({}); setComposantsRetires({}); setAuKilo({}); setKitsZone({}); setKitsAuChoix({}); setRalTeinte({});
+    setSystemeDocumentManuel(''); setModeHachure({}); setTailleMelange({}); setComposantsRetires({}); setConditionnementChoisi({}); setAuKilo({}); setKitsZone({}); setKitsAuChoix({}); setRalTeinte({});
     setSystemeManuel({}); setNoteSysteme({});
     setLibelleManuel({}); setRetraitLigne({});
     /* Les options d'ensemble sont indexées sur le RANG de la ligne : gardées
@@ -3423,6 +3429,55 @@ const [contratOdoo, setContratOdoo] = useState<
   }, [systemeDeLigne, tailleMelange, enKits, hachureDeLigne, kitsAuChoix, surfaceDeLigne, modeHachure, kitsZone]);
 
   /**
+   * Les sachets et contenants dosables du catalogue (charges SNLC, pigments),
+   * filtrés une fois : chaque ligne de composant y cherche les siens.
+   */
+  const catalogueSachets = useMemo(
+    () => produits.filter(p => /^(?:SNLC|PIGMENT)/i.test(p.reference ?? '') && (p.poids ?? 0) > 0),
+    [produits]);
+
+  /**
+   * CHANGER DE CONDITIONNEMENT (03/12) : sur une charge ou un pigment, les
+   * autres contenants du catalogue. Un poids qui ne tombe pas sur la dose d'un
+   * mélange est un gros contenant que l'applicateur pèse sur place.
+   */
+  const choixConditionnement = (cle: string, c: SystemeComposant) => {
+    const options = conditionnementsPossibles(c, catalogueSachets);
+    const choisi = conditionnementChoisi[cle];
+    if (options.length < 2 && !choisi) return null;
+    const actuel = choisi ?? c.produitId;
+    const fr = (n?: number) => String(n ?? '').replace('.', ',');
+    return (
+      <Select
+        value={actuel && options.some(o => o.id === actuel) ? actuel : undefined}
+        onValueChange={v => setConditionnementChoisi(pr => {
+          const n = { ...pr };
+          if (v === '__calcule__') delete n[cle]; else n[cle] = v;
+          return n;
+        })}
+      >
+        <SelectTrigger
+          className={`h-6 w-auto min-w-[6.5rem] shrink-0 text-[11px] ${choisi ? 'border-primary text-primary' : ''}`}
+          title="Changer de conditionnement : un autre sachet du catalogue, ou un gros contenant pesé sur place par l'applicateur"
+        >
+          <SelectValue placeholder="conditionnement…" />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map(o => (
+            <SelectItem key={o.id} value={o.id} className="text-xs">{o.reference} · {fr(o.poids)} kg</SelectItem>
+          ))}
+          {choisi && (
+            <>
+              <SelectSeparator />
+              <SelectItem value="__calcule__" className="text-xs">revenir au conditionnement calculé</SelectItem>
+            </>
+          )}
+        </SelectContent>
+      </Select>
+    );
+  };
+
+  /**
    * Le système d'une ligne, décliné sur sa surface.
    *
    * Le poids du contenant vient de l'article du catalogue : c'est lui qui
@@ -3446,8 +3501,14 @@ const [contratOdoo, setContratOdoo] = useState<
       ?? (signaletiqueDeLigne(i, quantite) ? 'blanc' : undefined);
     /* Le nombre de kits choisi teinte par teinte, s'il fait le chiffrage. */
     const parTeinte = kitsParTeinte(i, quantite);
-    const finir = (lignes: LigneSysteme[]) => (sys.surfaceKitM2 && !parTeinte ? sachetsParMelange(lignes, sys.surfaceKitM2, produits) : lignes)
+    const finir = (lignes: LigneSysteme[]) => (sys.surfaceKitM2 && !parTeinte ? sachetsParMelange(lignes, sys.surfaceKitM2, catalogueSachets) : lignes)
       .filter(ls => !composantsRetires[`${i}:${ls.composant.id}`])
+      /* Un autre conditionnement choisi à l'écran : sachet ou gros contenant pesé sur place. */
+      .map(ls => {
+        const id = conditionnementChoisi[`${i}:${ls.composant.id}`];
+        const article = id ? catalogueSachets.find(a => a.id === id) : undefined;
+        return article ? imposerConditionnement(ls, article, sys.surfaceKitM2) : ls;
+      })
       .map(ls => (ls.couleur || !estPigment(ls.composant) ? ls
         : { ...ls, ...((teinteDuComposant(ls.composant) ?? couleurLigne) ? { couleur: teinteDuComposant(ls.composant) ?? couleurLigne } : {}) }));
     const retenus = new Set(
@@ -3481,7 +3542,7 @@ const [contratOdoo, setContratOdoo] = useState<
       poidsParProduit,
       ...(parTeinte ? { nombreKits: parTeinte[0].kits } : {}),
     }));
-  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, enKits, hachureDeLigne, modeHachure, tailleMelange, result, texteDemande, kitsParTeinte, composantsRetires, signaletiqueDeLigne]);
+  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, enKits, hachureDeLigne, modeHachure, tailleMelange, result, texteDemande, kitsParTeinte, composantsRetires, signaletiqueDeLigne, catalogueSachets, conditionnementChoisi]);
 
   /** La taille de mélange retenue pour une ligne, en m² : la sienne, sinon celle de la fiche. */
   const tailleMelangeDe = useCallback((i: number): number | undefined => {
@@ -4903,8 +4964,13 @@ const [contratOdoo, setContratOdoo] = useState<
         const p = produitParId(produits, produitId);
         return p?.poids && p.poids > 0 ? p.poids : undefined;
       },
-    }).filter(ls => !composantsRetires[`doc:${ls.cle}`]);
-  }, [systemeDuDocument, zonesDocument, optionsSysteme, produits, composantsRetires]);
+    }).filter(ls => !composantsRetires[`doc:${ls.cle}`])
+      .map(ls => {
+        const id = conditionnementChoisi[`doc:${ls.cle}`];
+        const article = id ? catalogueSachets.find(a => a.id === id) : undefined;
+        return article ? imposerConditionnement(ls, article, sys.surfaceKitM2) : ls;
+      });
+  }, [systemeDuDocument, zonesDocument, optionsSysteme, produits, composantsRetires, conditionnementChoisi, catalogueSachets]);
 
   const quantiteDocument = useCallback((ls: LigneChiffreeSysteme) =>
     quantiteManuelle[`doc:${ls.cle}`] ?? ls.contenants ?? Math.round(ls.quantiteKg * 100) / 100,
@@ -8335,6 +8401,7 @@ const [contratOdoo, setContratOdoo] = useState<
                                                 <span className="text-muted-foreground">{ls.composant.role} · </span>
                                                 {p ? <LienFiche produit={p} /> : ls.libelle}
                                               </span>
+                                              {choixConditionnement(cle, ls.composant)}
                                               {/* La teinte d'un pigment, hors du libellé tronqué. */}
                                               {ls.zone && (ls.zone.couleur && estPigment(ls.composant) ? (
                                                 <ChampRalTeinte
@@ -9023,6 +9090,7 @@ const [contratOdoo, setContratOdoo] = useState<
                                                       <span className="text-muted-foreground">{ls.composant.role} · </span>
                                                       {p ? <LienFiche produit={p} /> : ls.composant.libelle}
                                                     </span>
+                                                    {choixConditionnement(`${i}:${ls.composant.id}`, ls.composant)}
                                                     {ls.couleur && (
                                                       <ChampRalTeinte
                                                         couleur={ls.couleur}

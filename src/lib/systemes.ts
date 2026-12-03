@@ -359,6 +359,68 @@ export function sachetsParMelange(
   });
 }
 
+/* ── Changer de conditionnement ───────────────────────────────────────────── */
+
+/**
+ * LES CONDITIONNEMENTS DU CATALOGUE pour un composant (03/12) : ceux de sa
+ * famille (charge SNLC, pigment), du plus léger au plus lourd. Rien pour un
+ * composant hors famille — on ne propose pas un seau de résine à la place
+ * d'un sachet de pigment.
+ */
+export function conditionnementsPossibles(
+  c: SystemeComposant,
+  catalogue: readonly ArticleSachet[],
+): ArticleSachet[] {
+  const famille = FAMILLES_SACHETS.find(f => f.composant(c));
+  if (!famille) return [];
+  const vus = new Set<string>();
+  return catalogue
+    .filter(a => famille.reference.test(a.reference ?? '') && a.poids && a.poids > 0)
+    .filter(a => { const k = (a.reference ?? a.id).toUpperCase(); if (vus.has(k)) return false; vus.add(k); return true; })
+    .sort((a, b) => a.poids! - b.poids!);
+}
+
+/**
+ * UN AUTRE CONDITIONNEMENT CHOISI À L'ÉCRAN (03/12) : le pigment de 0,2 kg
+ * remplacé par un pot de 2 kg, par exemple.
+ *
+ * - Le poids tombe juste sur la dose d'un mélange (à 2 % près, un ou
+ *   plusieurs contenants) : autant de contenants par mélange.
+ * - Sinon le contenant est un GROS CONTENANT que l'applicateur PÈSE SUR
+ *   PLACE : on en commande de quoi couvrir le total du chantier, et la dose
+ *   d'un mélange s'affiche pour la pesée.
+ */
+export function imposerConditionnement<L extends {
+  composant: SystemeComposant; quantiteKg: number; contenants?: number;
+  kits?: number; explication: string; surfaceKitM2?: number;
+}>(ls: L, article: ArticleSachet, surfaceMelangeM2?: number): L {
+  const poids = article.poids;
+  if (!poids || !(poids > 0) || ls.composant.unite === 'm2') return ls;
+  const fr = (n: number) => String(Math.round(n * 1000) / 1000).replace('.', ',');
+  const ref = article.reference ?? 'article';
+  const composant = { ...ls.composant, produitId: article.id, conditionnementKg: poids };
+  /* L'explication du calcul, sans ce qu'un sachet précédent y avait ajouté. */
+  const base = ls.explication.replace(/ — (?:1 sachet .*? par mélange|pas de sachet .*? à peser)$/, '');
+  const surface = ls.surfaceKitM2 ?? surfaceMelangeM2;
+  const dose = ls.kits && ls.composant.consommation != null && surface
+    ? ls.composant.consommation * surface : undefined;
+  if (ls.kits && dose) {
+    const n = Math.round(dose / poids);
+    if (n >= 1 && Math.abs(dose / poids - n) <= 0.02 * n) {
+      return {
+        ...ls, composant, contenants: n * ls.kits,
+        explication: `${base} — ${n} × ${ref} (${fr(poids)} kg) par mélange`,
+      };
+    }
+  }
+  return {
+    ...ls, composant,
+    contenants: Math.max(1, Math.ceil(ls.quantiteKg / poids - 1e-9)),
+    explication: `${base} — ${ref} (${fr(poids)} kg) pesé sur place par l'applicateur`
+      + (dose ? ` : ${fr(dose)} kg par mélange` : ''),
+  };
+}
+
 /**
  * Nombre de petits mélanges pour une surface, ou `undefined` quand le système
  * se chiffre au kilo.

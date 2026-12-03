@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { declinerSysteme, kitsPour, chiffrerZones, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure, kitsParDefautHachure, taillesDeMelange, sachetsParMelange, liensFichesSystemes, systemeDuLien, estLienRecap, systemeEstObjet, type Systeme, type SystemeComposant } from './systemes';
+import { declinerSysteme, kitsPour, chiffrerZones, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure, kitsParDefautHachure, taillesDeMelange, sachetsParMelange, conditionnementsPossibles, imposerConditionnement, liensFichesSystemes, systemeDuLien, estLienRecap, systemeEstObjet, type Systeme, type SystemeComposant } from './systemes';
 
 function composant(p: Partial<SystemeComposant>): SystemeComposant {
   return {
@@ -550,6 +550,38 @@ describe('mélanges plus petits que la fiche (02/12)', () => {
     expect(charge.composant.produitId).toBe('snlc-05');
     expect(pigment.composant.produitId).toBe('p05');            // inchangé
     expect(pigment.explication).toContain('à peser');
+  });
+});
+
+describe('conditionnement choisi à l’écran (03/12)', () => {
+  const pigment = { id: 'pj', systemeId: 'm', ordre: 3, libelle: 'Pigment jaune', role: 'couche teintée - pigment jaune', obligatoire: true, consommation: 0.1, auKit: true, produitId: 'p05' } as SystemeComposant;
+  const CAT = [
+    { id: 'p02', reference: 'PIGMENT02', poids: 0.2 },
+    { id: 'p05', reference: 'PIGMENT05', poids: 0.5 },
+    { id: 'pkg', reference: 'PIGMENTKG', poids: 1 },
+    { id: 'p2kg', reference: 'PIGMENT2KG', poids: 2 },
+    { id: 'snlc1', reference: 'SNLC1', poids: 1.26 },
+    { id: 'f319', reference: 'FLOWFAST31920', poids: 20 },
+  ];
+  const ligne = { composant: pigment, quantiteKg: 4, kits: 8, contenants: 8, surfaceKitM2: 5, explication: 'calcul' };
+
+  it('propose les pigments du catalogue, du plus léger au plus lourd', () => {
+    expect(conditionnementsPossibles(pigment, CAT).map(a => a.reference)).toEqual(['PIGMENT02', 'PIGMENT05', 'PIGMENTKG', 'PIGMENT2KG']);
+  });
+
+  it('un poids qui tombe juste sur la dose : contenants par mélange', () => {
+    const l = imposerConditionnement(ligne, CAT[0]);       // 0,5 kg par mélange : pas 0,2 juste
+    expect(l.explication).toContain('pesé sur place');
+    const l2 = imposerConditionnement({ ...ligne, surfaceKitM2: 2 }, CAT[0]);   // 0,2 kg par mélange
+    expect(l2).toMatchObject({ contenants: 8 });
+    expect(l2.composant.produitId).toBe('p02');
+  });
+
+  it('un gros contenant pesé sur place : de quoi couvrir le chantier', () => {
+    const l = imposerConditionnement(ligne, CAT[3]);
+    expect(l.contenants).toBe(2);                           // 4 kg ÷ 2 kg
+    expect(l.composant).toMatchObject({ produitId: 'p2kg', conditionnementKg: 2 });
+    expect(l.explication).toBe("calcul — PIGMENT2KG (2 kg) pesé sur place par l'applicateur : 0,5 kg par mélange");
   });
 });
 

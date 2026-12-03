@@ -700,6 +700,13 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   SNLC2, SNLC5, SNLC10, pigment PIGMENT05 / PIGMENTKG / PIGMENT2KG, jamais
   au-delà de `kit_surface_max_m2`. Le sachet se cherche **à toutes les
   tailles**, celle de la fiche comprise : 5 m² → SNLC1 (1,26 kg).
+- **Conditionnement au choix** (03/12, `conditionnementsPossibles`,
+  `imposerConditionnement`, état `conditionnementChoisi`) : sur une charge
+  SNLC ou un pigment (ligne système ou système du document), sélecteur des
+  autres contenants du catalogue. Un poids qui tombe sur la dose d'un
+  mélange (±2 %) = n contenants par mélange ; sinon **gros contenant pesé
+  sur place par l'applicateur** : de quoi couvrir le total, dose d'un
+  mélange dans l'explication. « revenir au conditionnement calculé » annule.
 - **Kits par défaut, même au-delà de 50 m²** (03/12, `enKits`, état `auKilo`) :
   100 m² de 319 Concrete = « 20 kits de 5 m² à réaliser par kit », repris dans
   l'en-tête du groupe au devis ; « au kilo (grand mélange) » reste au choix
