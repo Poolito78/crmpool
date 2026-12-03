@@ -100,7 +100,8 @@ import { fusionnerSystemes, noteDeComposant, systemesDeDevis } from '@/lib/syste
 import {
   rapprocherSysteme, nomsCandidats, systemeImpose, composantDemande, precisionDemande, surfaceDeDemande, zoneDeDemande,
   lineaireDeDemande, surfaceDepuisLineaire, estDemandeDeBande, surfaceDeBande, couleurDansTexte, couleursDansTexte,
-  type RapprochementSysteme, type ZoneDemande,
+  signaletiqueDansTexte, TAILLES_FLECHE_M, TAILLES_PIETON_M,
+  type RapprochementSysteme, type ZoneDemande, type GenreSignaletique, type ElementSignaletique,
 } from '@/lib/rapprochementSysteme';
 import {
   articlePlastique, chiffrerTransport, departement,
@@ -211,6 +212,46 @@ function ChampRalTeinte({ couleur, ral, onChange, zone }: {
         className={`h-5 w-11 rounded border bg-background px-1 text-[11px] ${ral ? 'text-foreground' : 'border-warning'}`}
       />
     </span>
+  );
+}
+
+/**
+ * LA TAILLE DES FLÈCHES ET DES PIÉTONS COMPTÉS SANS COTE (03/12) : 1 m par
+ * défaut, une autre taille au choix — la surface suit au carré.
+ */
+function ChampsSignaletique({ elements, onChange }: {
+  elements: ElementSignaletique[];
+  onChange: (genre: GenreSignaletique, tailleM: number) => void;
+}) {
+  const fr = (n: number) => String(n).replace('.', ',');
+  return (
+    <>
+      {elements.map(e => {
+        const tailles: readonly number[] = e.genre === 'fleche' ? TAILLES_FLECHE_M : TAILLES_PIETON_M;
+        const options = tailles.includes(e.tailleM) ? tailles : [...tailles, e.tailleM].sort((a, b) => a - b);
+        return (
+          <span key={e.genre} className="flex items-center gap-1">
+            <span className="text-muted-foreground">
+              {e.nombre} {e.genre === 'fleche' ? 'flèche' : 'piéton'}{e.nombre > 1 ? 's' : ''} {e.genre === 'fleche' ? 'de' : 'hauts de'}
+            </span>
+            <Select value={String(e.tailleM)} onValueChange={v => onChange(e.genre, Number(v))}>
+              <SelectTrigger className={`h-7 w-auto min-w-[6.5rem] text-[11px] ${e.defaut ? 'border-warning' : ''}`}
+                title={e.defaut ? 'Taille par défaut : aucune cote dans la demande' : undefined}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {options.map(t => (
+                  <SelectItem key={t} value={String(t)} className="text-xs">
+                    {fr(t)} m{t === 1 ? ' (défaut)' : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="text-muted-foreground">= {fr(e.surfaceM2)} m²</span>
+          </span>
+        );
+      })}
+    </>
   );
 }
 
@@ -974,6 +1015,14 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
    * 400 × 0,08 = 32 m², et pas 400 m². Jamais supposée.
    */
   const [largeurBande, setLargeurBande] = useState<Record<number, number>>({});
+  /**
+   * TAILLE D'UNE FLÈCHE / D'UN PIÉTON compté sans cote, en mètres (03/12).
+   * Clé : « <indice de ligne>:<fleche|pieton> ». Absente : 1 m par défaut.
+   */
+  const [tailleSignaletique, setTailleSignaletique] = useState<Record<string, number>>({});
+  const taillesDeLigne = useCallback((i: number): Partial<Record<GenreSignaletique, number>> => ({
+    fleche: tailleSignaletique[`${i}:fleche`], pieton: tailleSignaletique[`${i}:pieton`],
+  }), [tailleSignaletique]);
   /** Taille d'un petit mélange choisie, en m² (2, 1, 0,5). Absente : celle de la fiche. */
   const [tailleMelange, setTailleMelange] = useState<Record<number, number>>({});
   /** RAL d'un pigment saisi à l'écran. Clé : « <rang ou doc>:<couleur> ». Vide = à préciser. */
@@ -1732,7 +1781,7 @@ const [contratOdoo, setContratOdoo] = useState<
     setChoixProduit({}); setChoixOdoo({}); setChoixOdooPlus({}); setRefusOdoo(new Set()); setDcClientId(''); setDcExclues({}); setDcPrix({}); setDcDocClasse(false);
     odooDOfficeRef.current = new Set();
     setQuantiteManuelle({}); setPrixManuel({});
-    setVarianteSysteme({}); setSurfaceSysteme({}); setLargeurBande({}); setOptionsSysteme({}); setVarianteDocument('');
+    setVarianteSysteme({}); setSurfaceSysteme({}); setLargeurBande({}); setTailleSignaletique({}); setOptionsSysteme({}); setVarianteDocument('');
     setSystemeDocumentManuel(''); setModeHachure({}); setTailleMelange({}); setRalTeinte({});
     setSystemeManuel({}); setNoteSysteme({});
     setLibelleManuel({}); setRetraitLigne({});
@@ -2938,11 +2987,11 @@ const [contratOdoo, setContratOdoo] = useState<
     const zones = new Map<number, ZoneDemande>();
     lignes.forEach((l, i) => {
       if (systemesDetectes.has(i)) return;
-      const z = zoneDeDemande(texteDemande(l, i), l.quantite, l.unite);
+      const z = zoneDeDemande(texteDemande(l, i), l.quantite, l.unite, taillesDeLigne(i));
       if (z) zones.set(i, z);
     });
     return zones.size ? { rap, nomme: nomme.nom, zones } : null;
-  }, [result, systemes, texte, texteDemande, systemesDetectes, systemeDocumentManuel]);
+  }, [result, systemes, texte, texteDemande, systemesDetectes, systemeDocumentManuel, taillesDeLigne]);
 
   /** La ligne est chiffrée par un système — le sien, ou celui du document. */
   const estLigneSysteme = useCallback(
@@ -3081,21 +3130,36 @@ const [contratOdoo, setContratOdoo] = useState<
     return surfaceDeBande(ml, largeur);
   }, [largeurBande, result, ligneDeBande, texteDemande, texte]);
 
+  /**
+   * Flèches et piétons comptés sans cote sur une ligne système (03/12) :
+   * « 2 flèches + 10 pictogrammes piétons » — 1 m par défaut, taille choisie à
+   * l'écran. La quantité n'est pas une surface.
+   */
+  const signaletiqueDeLigne = useCallback((i: number, quantite?: number | null) => {
+    const rap = systemesDetectes.get(i);
+    const l = result?.lignes?.[i];
+    if (!rap || !l || rap.trace || rap.surfaceM2 != null) return undefined;
+    if (/^m\s*(2|²)$/i.test(String(l.unite ?? '').trim())) return undefined;
+    return signaletiqueDansTexte(texteDemande(l, i), quantite, taillesDeLigne(i));
+  }, [systemesDetectes, result, texteDemande, taillesDeLigne]);
+
   /** Le calcul de la surface d'une ligne système, à afficher : tracé, bande saisie, ou format. */
   const calculSurfaceDeLigne = useCallback((i: number, quantite?: number | null): string | undefined => {
     if (surfaceSysteme[i] != null) return undefined;
     return systemesDetectes.get(i)?.trace?.calcul
       ?? bandeDeLigne(i, quantite)?.calcul
+      ?? signaletiqueDeLigne(i, quantite)?.calcul
       ?? lineaireDeLigne(i, quantite)?.calcul;
-  }, [surfaceSysteme, systemesDetectes, bandeDeLigne, lineaireDeLigne]);
+  }, [surfaceSysteme, systemesDetectes, bandeDeLigne, signaletiqueDeLigne, lineaireDeLigne]);
 
   /** Surface chiffrée pour une ligne système, correction manuelle comprise. */
   const surfaceDeLigne = useCallback((i: number, quantite?: number | null) =>
     surfaceSysteme[i]
       ?? bandeDeLigne(i, quantite)?.surfaceM2
+      ?? signaletiqueDeLigne(i, quantite)?.surfaceM2
       ?? lineaireDeLigne(i, quantite)?.surfaceM2
       ?? surfaceDeDemande(systemesDetectes.get(i), quantite),
-  [surfaceSysteme, systemesDetectes, bandeDeLigne, lineaireDeLigne]);
+  [surfaceSysteme, systemesDetectes, bandeDeLigne, signaletiqueDeLigne, lineaireDeLigne]);
 
   /**
    * Les deux teintes d'une ligne système : « hachures jaune/noir », mais aussi
@@ -8105,6 +8169,10 @@ const [contratOdoo, setContratOdoo] = useState<
                                         {zone.calcul}{zone.maximum ? ' (maximum)' : ''}
                                       </span>
                                     )}
+                                    {zone.signaletique && surfaceSysteme[i] == null && (
+                                      <ChampsSignaletique elements={zone.signaletique}
+                                        onChange={(g, t) => setTailleSignaletique(pr => ({ ...pr, [`${i}:${g}`]: t }))} />
+                                    )}
                                     {/* HACHURES À DEUX TEINTES : deux poses au choix. */}
                                     {zone.hachure && (() => {
                                       const [a, b] = zone.hachure;
@@ -8461,6 +8529,17 @@ const [contratOdoo, setContratOdoo] = useState<
                                             </select>
                                           )}
                                         </div>
+
+                                        {/* Flèches et piétons comptés sans cote : 1 m par défaut, taille au choix. */}
+                                        {surfaceSysteme[i] == null && (() => {
+                                          const s = signaletiqueDeLigne(i, l.quantite);
+                                          return s ? (
+                                            <div className="flex flex-wrap items-center gap-2 rounded px-1 py-0.5">
+                                              <ChampsSignaletique elements={s.elements}
+                                                onChange={(g, t) => setTailleSignaletique(pr => ({ ...pr, [`${i}:${g}`]: t }))} />
+                                            </div>
+                                          ) : null;
+                                        })()}
 
                                         {/* ── UNE BANDE DONT LA LARGEUR RESTE À DÉFINIR ──
                                             « Bandes de délimitation · 400 » : la quantité

@@ -300,6 +300,94 @@ export function surfacePictogramme(texte: string, hauteurM: number): number | un
   return Math.round(p.surfaceM2 * r * r * 1000) / 1000;
 }
 
+/* ── Signalétique au sol sans cote : flèches et piétons comptés ──────────── */
+
+/**
+ * « Signalétique au sol : 2 flèches directionnelles + minimum 10 pictogrammes
+ * piétons » : des pièces comptées, AUCUNE cote. La ligne ne donnait aucune
+ * surface et sortait du chiffrage.
+ *
+ * Règle du chargé d'affaires (03/12/2026) : une flèche sans cote se chiffre
+ * pour **1 m** de long, un piéton sans cote pour **1 000 mm** de haut — tailles
+ * modifiables à l'écran (`TAILLES_FLECHE_M`, `TAILLES_PIETON_M`), la surface
+ * suivant au carré (`surfaceFleche`, `surfacePictogramme`). Le NOMBRE, lui,
+ * n'est jamais supposé : écrit devant le mot (« 2 flèches »), sinon la
+ * quantité de la ligne quand elle ne compte qu'une sorte de pièce.
+ */
+export type GenreSignaletique = 'fleche' | 'pieton';
+
+export const TAILLE_DEFAUT_M: Record<GenreSignaletique, number> = { fleche: 1, pieton: 1 };
+export const TAILLES_FLECHE_M = [0.5, 1, 1.4, 2, 3, 4, 5] as const;
+export const TAILLES_PIETON_M = [0.5, 0.8, 1, 1.2, 1.5, 2] as const;
+
+export interface ElementSignaletique {
+  genre: GenreSignaletique;
+  nombre: number;
+  /** Longueur d'une flèche, hauteur d'un piéton, en mètres. */
+  tailleM: number;
+  /** La taille est celle par défaut, rien ne l'a écrite ni choisie. */
+  defaut: boolean;
+  unitaireM2: number;
+  surfaceM2: number;
+}
+
+export interface SignaletiqueDemande {
+  elements: ElementSignaletique[];
+  surfaceM2: number;
+  /** « 2 flèches de 1 m × 0,06 m² + 10 piétons de 1 m × 0,129 m² = 1,41 m² ». */
+  calcul: string;
+}
+
+const PICTO = /\b(pictogrammes?|pictos?|logos?|symboles?|pochoirs?)\b/;
+
+export function signaletiqueDansTexte(
+  texte: string,
+  quantite?: number | null,
+  tailles?: Partial<Record<GenreSignaletique, number>>,
+): SignaletiqueDemande | undefined {
+  const t = normaliser(texte);
+  /* Une cote écrite relève du calcul au tracé, au format ou à la surface. */
+  if (/\d\s*(?:mm|cm|ml|m2|m)\b/.test(t)) return undefined;
+  const aFleche = /\bfleches?\b/.test(t);
+  const aPieton = /\bpietons?\b/.test(t) && PICTO.test(t);
+  if (!aFleche && !aPieton) return undefined;
+  const q = quantite && quantite > 0 ? Math.round(quantite) : undefined;
+  const seul = aFleche !== aPieton;
+
+  const nombreDe = (...motifs: RegExp[]) => {
+    for (const motif of motifs) {
+      const m = t.match(motif);
+      if (m) return parseInt(m[1], 10);
+    }
+    return seul ? q : undefined;
+  };
+  const elements: ElementSignaletique[] = [];
+  const ajouter = (genre: GenreSignaletique, nombre: number | undefined) => {
+    if (!nombre || nombre <= 0) return;
+    const choisie = tailles?.[genre];
+    const tailleM = choisie && choisie > 0 ? choisie : TAILLE_DEFAUT_M[genre];
+    const unitaireM2 = (genre === 'fleche' ? surfaceFleche(tailleM) : surfacePictogramme('pieton', tailleM)) ?? 0;
+    elements.push({
+      genre, nombre, tailleM, defaut: !(choisie && choisie > 0), unitaireM2,
+      surfaceM2: Math.round(unitaireM2 * nombre * 1000) / 1000,
+    });
+  };
+  if (aFleche) ajouter('fleche', nombreDe(/(\d+)\s*(?:grandes?\s+|petites?\s+)?fleches?\b/));
+  if (aPieton) {
+    ajouter('pieton', nombreDe(
+      /(\d+)\s*(?:pictogrammes?|pictos?|logos?|symboles?|pochoirs?)\s*(?:de\s+|d')?pietons?\b/,
+      /(\d+)\s*pietons?\b/));
+  }
+  if (!elements.length) return undefined;
+
+  const surfaceM2 = Math.round(elements.reduce((s, e) => s + e.surfaceM2, 0) * 1000) / 1000;
+  const morceau = (e: ElementSignaletique) => {
+    const nom = e.genre === 'fleche' ? 'flèche' : 'piéton';
+    return `${e.nombre} ${nom}${e.nombre > 1 ? 's' : ''} de ${enFrancais(e.tailleM)} m × ${enFrancais(e.unitaireM2)} m²`;
+  };
+  return { elements, surfaceM2, calcul: `${elements.map(morceau).join(' + ')} = ${enFrancais(surfaceM2)} m²` };
+}
+
 export interface ZoneDemande {
   surfaceM2: number;
   bande: boolean;
@@ -310,6 +398,8 @@ export interface ZoneDemande {
   maximum: boolean;
   /** Hachures à deux teintes, dans l'ordre écrit (`hachureDansTexte`). */
   hachure?: [string, string];
+  /** Flèches et piétons comptés sans cote, à la taille par défaut ou choisie. */
+  signaletique?: ElementSignaletique[];
 }
 
 /**
@@ -333,9 +423,26 @@ export interface ZoneDemande {
  * Chiffrage ISOSIGN envoie ainsi zébras, îlots et aplats, surface PEINTE déjà
  * calculée (un zébra « vide + plein » n'en peint que la moitié).
  */
-export function zoneDeDemande(texte: string, quantite?: number | null, unite?: string | null): ZoneDemande | undefined {
+export function zoneDeDemande(
+  texte: string,
+  quantite?: number | null,
+  unite?: string | null,
+  tailles?: Partial<Record<GenreSignaletique, number>>,
+): ZoneDemande | undefined {
   const t = normaliser(texte);
   if (!MOTS_TRACE.test(t)) return undefined;
+  /* Flèches et piétons comptés, sans cote : taille par défaut (1 m), modifiable.
+     Pas pour une quantité lue en m² : c'est alors la surface. */
+  if (!/^m\s*(2|²)$/i.test(String(unite ?? '').trim())) {
+    const s = signaletiqueDansTexte(t, quantite, tailles);
+    if (s) {
+      const couleur = couleurDansTexte(t);
+      return {
+        surfaceM2: s.surfaceM2, bande: false, calcul: s.calcul, maximum: false,
+        signaletique: s.elements, ...(couleur ? { couleur } : {}),
+      };
+    }
+  }
   const q = quantite && quantite > 0 ? quantite : 1;
   const couleur = couleurDansTexte(t);
   const hachure = hachureDansTexte(t);

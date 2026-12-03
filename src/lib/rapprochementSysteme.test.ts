@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  rapprocherSysteme, nomsCandidats, systemeImpose, composantDemande, precisionDemande, lineaireDeDemande, surfaceDepuisLineaire, surfaceDeDemande, epaisseurDansTexte, surfaceDansTexte, traceDansTexte, zoneDeDemande, surfaceFleche, surfacePictogramme,
+  rapprocherSysteme, nomsCandidats, systemeImpose, composantDemande, precisionDemande, lineaireDeDemande, surfaceDepuisLineaire, surfaceDeDemande, epaisseurDansTexte, surfaceDansTexte, traceDansTexte, zoneDeDemande, surfaceFleche, surfacePictogramme, signaletiqueDansTexte,
 } from './rapprochementSysteme';
 import { declinerSysteme, type Systeme, type SystemeComposant } from './systemes';
 
@@ -354,6 +354,30 @@ describe('zones d’un système nommé dans l’en-tête', () => {
 
   it('un seau de primaire n’est pas une zone', () => {
     expect(zoneDeDemande('Flowfast 107 primaire 20 kg', 4)).toBeUndefined();
+  });
+
+  /* Règle du 03/12/2026 : sans cote, flèche de 1 m, piéton de 1 000 mm. */
+  it('flèches et piétons comptés sans cote : taille par défaut, modifiable', () => {
+    const texte = 'Signalétique au sol : 2 flèches directionnelles + minimum 10 pictogrammes piétons';
+    const z = zoneDeDemande(texte, 1);
+    expect(z?.signaletique).toMatchObject([
+      { genre: 'fleche', nombre: 2, tailleM: 1, defaut: true, unitaireM2: 0.06 },
+      { genre: 'pieton', nombre: 10, tailleM: 1, defaut: true, unitaireM2: 0.129 },
+    ]);
+    expect(z?.surfaceM2).toBe(1.41);
+    expect(z?.calcul).toBe('2 flèches de 1 m × 0,06 m² + 10 piétons de 1 m × 0,129 m² = 1,41 m²');
+    const grand = zoneDeDemande(texte, 1, null, { fleche: 3, pieton: 2 });
+    expect(grand?.signaletique?.map(e => [e.tailleM, e.defaut])).toEqual([[3, false], [2, false]]);
+    expect(grand?.surfaceM2).toBe(6.28);
+  });
+
+  it('une seule sorte de pièce sans nombre écrit : la quantité de la ligne', () => {
+    expect(signaletiqueDansTexte('Flèches directionnelles', 4)?.elements[0]).toMatchObject({ nombre: 4 });
+    /* Deux sortes, aucun nombre : rien n'est supposé. */
+    expect(signaletiqueDansTexte('flèches et pictogrammes piétons', 4)).toBeUndefined();
+    /* Un passage piéton n'est pas un pictogramme ; une cote écrite garde son calcul. */
+    expect(signaletiqueDansTexte('Passages piétons jaune', 2)).toBeUndefined();
+    expect(signaletiqueDansTexte('2 flèches de 3 m', 1)).toBeUndefined();
   });
 });
 
