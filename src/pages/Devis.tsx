@@ -1,4 +1,5 @@
 import { prochainNumero, prochainNumeroDevis } from '@/lib/numeroDevis';
+import { kitsParGroupe, kitsEnHtml } from '@/lib/kitsMiseEnOeuvre';
 import { contenantsCouche, TITRE_CONTENANTS_COUCHE } from '@/lib/contenantsCouche';
 import { useSocietes } from '@/hooks/useSocietes';
 import { societeDuDocument } from '@/lib/societes';
@@ -3049,6 +3050,13 @@ export default function Devis() {
   // Construit le récap HTML depuis groupes, notes (texte) et lignes (description + note de ligne)
   function buildMoRecap(): string {
     const parts: string[] = [];
+    /* LES KITS À PRÉPARER (03/12) : par groupe, zones d'environ 20 m² ou petits
+       mélanges du marquage, dose de chaque article par kit — sans aucun prix. */
+    const kits = kitsEnHtml(kitsParGroupe(lignes, {
+      surfaceGlobale: surfaceGlobaleM2, uniteDevis: uniteSurface,
+      article: id => { const p = produitParId(produits, id); return p ? { reference: p.reference, poids: p.poids } : undefined; },
+    }));
+    if (kits) parts.push(kits, '<h2 style="color:#dc2626">Mise en œuvre</h2>');
     for (const l of lignes) {
       if (l.type === 'groupe') {
         parts.push(`<h2 style="color:#dc2626">${escapeHtml(l.description || 'Groupe')}</h2>`);

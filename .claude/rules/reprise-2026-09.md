@@ -1696,4 +1696,13 @@ et sacs, prix QRM par sac, paliers 1 à 10. Hors Odoo : rien n'a été écrit da
   surface, conso) ; une quantité forcée à la main, un granulat ou une option
   qui suit sa ligne, le catalyseur ne bougent pas. Le libellé dit
   « (n/m en chantier) » quand le devis est mélangé.
+- **Kits à préparer dans la Mise en œuvre** (`kitsMiseEnOeuvre.ts`, en tête
+  de « (Re)générer le récap », onglet MO) : par groupe, les kits et la dose
+  de chaque article par kit, SANS PRIX. Taille de kit écrite dans les notes
+  du groupe (« 20 kits de 2 m² » du marquage), sinon zones d'environ 20 m².
+  Lignes à la surface du groupe = communes ; lignes plus petites dont la
+  somme refait la surface (gris clair 700 + gris foncé 450, hachures jaune
+  26 + noir 13) = une zone chacune avec ses kits. Contenant quand la dose
+  tombe juste (« 1 × SNLC-1 »), sinon « à peser dans … ». En fin de groupe,
+  « À sortir » : total kg et contenants.
 
