@@ -713,6 +713,14 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   → flèche de **1 m** (0,06 m²), piéton de **1 000 mm** (0,129 m²) par
   défaut, taille au choix par sorte. Le nombre est écrit, sinon la quantité
   quand la ligne ne compte qu'une sorte ; jamais supposé.
+- ⚠️ **« 2 flèches + 10 pictogrammes piétons » lu en DEUX lignes muettes**
+  (« Signalétique au sol » × 2 et × 10, article à 36 € chacune) :
+  `recollerSignaletique` (`analyseDocument.ts`, demandes de devis) relit le
+  texte source et refond ces lignes en une, au texte entier, que
+  `signaletiqueDansTexte` compte.
+- **× sur chaque composant d'une ligne système** (`composantsRetires`) : la
+  ligne sort de l'écran, du total et du devis ; « Retirés : … » la rétablit
+  d'un clic (outillage de la fiche, etc.).
 - **Deux couleurs sur une ligne système** (« Passages piétons (jaune et
   noir) ») = deux pigments, comme une hachure (`hachureDeLigne` lit
   `couleursDansTexte`). **Chaque pigment affiche son RAL, modifiable**

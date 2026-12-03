@@ -13,7 +13,7 @@ import { ScanText, Upload, Loader2, CheckCircle2, AlertTriangle, FileText, X, Pl
 import VoiceButton from '@/components/ui/VoiceButton';
 import { toast } from 'sonner';
 import { lireBonsPourExecution, pagesEnImages, ensemblesBpe, estTasmanPal, type BonPourExecution } from '@/lib/bonPourExecution';
-import { analyserDocument, extraireItemsPDF, extrairePagesPDF, redresserMilliers, type DocumentAnalysis, type LigneAnalysee, type TypeDocument, TYPE_LABELS } from '@/lib/analyseDocument';
+import { analyserDocument, extraireItemsPDF, extrairePagesPDF, recollerSignaletique, redresserMilliers, type DocumentAnalysis, type LigneAnalysee, type TypeDocument, TYPE_LABELS } from '@/lib/analyseDocument';
 import { convertirPeintureTeintee } from '@/lib/peintureTeintee';
 import { pochoirsDepuisLignes } from '@/lib/pochoirAlu';
 import type { PochoirsDepuisAnalyse } from '@/pages/PochoirsAlu';
@@ -1059,6 +1059,12 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
   }), [tailleSignaletique]);
   /** Taille d'un petit mélange choisie, en m² (2, 1, 0,5). Absente : celle de la fiche. */
   const [tailleMelange, setTailleMelange] = useState<Record<number, number>>({});
+  /**
+   * Composants d'une ligne système retirés à la main (× sur la ligne) :
+   * `${ligne}:${composant}` → libellé, pour pouvoir les rétablir. Un rateau ou
+   * un manchon de la fiche n'a pas à partir sur chaque devis.
+   */
+  const [composantsRetires, setComposantsRetires] = useState<Record<string, string>>({});
   /** Chiffrage au kilo (grand mélange) choisi au lieu des kits, par ligne. */
   const [auKilo, setAuKilo] = useState<Record<number, boolean>>({});
   /**
@@ -1826,7 +1832,7 @@ const [contratOdoo, setContratOdoo] = useState<
     odooDOfficeRef.current = new Set();
     setQuantiteManuelle({}); setPrixManuel({});
     setVarianteSysteme({}); setSurfaceSysteme({}); setLargeurBande({}); setTailleSignaletique({}); setOptionsSysteme({}); setVarianteDocument('');
-    setSystemeDocumentManuel(''); setModeHachure({}); setTailleMelange({}); setAuKilo({}); setKitsZone({}); setKitsAuChoix({}); setRalTeinte({});
+    setSystemeDocumentManuel(''); setModeHachure({}); setTailleMelange({}); setComposantsRetires({}); setAuKilo({}); setKitsZone({}); setKitsAuChoix({}); setRalTeinte({});
     setSystemeManuel({}); setNoteSysteme({});
     setLibelleManuel({}); setRetraitLigne({});
     /* Les options d'ensemble sont indexées sur le RANG de la ligne : gardées
@@ -2057,6 +2063,10 @@ const [contratOdoo, setContratOdoo] = useState<
       /* « 220 m² de peinture neutre rouge RAL 3016 » : un seau de neutre ISOMARK
          et son pigment, pas une « peinture rouge » cherchée chez Odoo. */
       if (analysis.typeDocument === 'demande_devis') {
+        /* « 2 flèches + 10 pictogrammes piétons » lu en deux lignes muettes :
+           le texte source rend la ligne entière (`recollerSignaletique`). */
+        const recollees = recollerSignaletique(analysis, texteEcrit || analyseTexteRef.current || texteSourceRef.current || texteCtx);
+        if (recollees) toast.info(`Flèches et piétons relus sur la demande : ${recollees} ligne${recollees > 1 ? 's' : ''} refaite${recollees > 1 ? 's' : ''}.`);
         const peinture = convertirPeintureTeintee(analysis.lignes, texteEcrit || analyseTexteRef.current || texteCtx);
         if (peinture) {
           analysis = {
@@ -3298,6 +3308,7 @@ const [contratOdoo, setContratOdoo] = useState<
        sinon celle que la ligne nomme — c'est elle qui choisit le RAL. */
     const couleurLigne = result?.lignes?.[i] ? couleurDansTexte(texteDemande(result.lignes[i], i)) : undefined;
     const finir = (lignes: LigneSysteme[]) => (plusPetit ? sachetsParMelange(lignes, taille, produits) : lignes)
+      .filter(ls => !composantsRetires[`${i}:${ls.composant.id}`])
       .map(ls => (ls.couleur || !estPigment(ls.composant) ? ls
         : { ...ls, ...((teinteDuComposant(ls.composant) ?? couleurLigne) ? { couleur: teinteDuComposant(ls.composant) ?? couleurLigne } : {}) }));
     const retenus = new Set(
@@ -3333,7 +3344,7 @@ const [contratOdoo, setContratOdoo] = useState<
       poidsParProduit,
       ...(parTeinte ? { nombreKits: parTeinte[0].kits } : {}),
     }));
-  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, enKits, hachureDeLigne, modeHachure, tailleMelange, result, texteDemande, kitsParTeinte]);
+  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, enKits, hachureDeLigne, modeHachure, tailleMelange, result, texteDemande, kitsParTeinte, composantsRetires]);
 
   /** La taille de mélange retenue pour une ligne, en m² : la sienne, sinon celle de la fiche. */
   const tailleMelangeDe = useCallback((i: number): number | undefined => {
@@ -8805,9 +8816,42 @@ const [contratOdoo, setContratOdoo] = useState<
                                                         ? <>{formatMontant(pu)} → <strong className="text-foreground">{formatMontant(pu * q)}</strong></>
                                                         : <span className="text-destructive">absent du catalogue — prix à saisir</span>}
                                                     </span>
+                                                    <button
+                                                      type="button"
+                                                      title="Retirer cette ligne du devis"
+                                                      className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                                      onClick={() => setComposantsRetires(pr => ({
+                                                        ...pr,
+                                                        [`${i}:${ls.composant.id}`]: `${ls.composant.role} · ${p ? designationProduit(p) : ls.composant.libelle}`,
+                                                      }))}
+                                                    >
+                                                      <X className="h-3.5 w-3.5" />
+                                                    </button>
                                                   </div>
                                                 );
                                               })}
+                                              {(() => {
+                                                const retires = Object.entries(composantsRetires)
+                                                  .filter(([k]) => k.startsWith(`${i}:`));
+                                                if (!retires.length) return null;
+                                                return (
+                                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">
+                                                    <span>Retiré{retires.length > 1 ? 's' : ''} :</span>
+                                                    {retires.map(([k, libelle]) => (
+                                                      <button
+                                                        key={k}
+                                                        type="button"
+                                                        title="Rétablir cette ligne"
+                                                        className="line-through decoration-muted-foreground/60 hover:text-primary hover:no-underline"
+                                                        onClick={() => setComposantsRetires(pr => { const n = { ...pr }; delete n[k]; return n; })}
+                                                      >
+                                                        {libelle}
+                                                      </button>
+                                                    ))}
+                                                    <span className="text-[10px]">(clic = rétablir)</span>
+                                                  </div>
+                                                );
+                                              })()}
                                             </div>
 
                                             <div className="flex items-center justify-between border-t border-primary/20 pt-1">

@@ -383,6 +383,63 @@ export function redresserMilliers(a: DocumentAnalysis, texte: string): number {
   return corrections;
 }
 
+/**
+ * ⚠️ **« 2 FLÈCHES + 10 PICTOGRAMMES PIÉTONS » LU EN DEUX LIGNES MUETTES.**
+ *
+ * La demande EMPREINTE SIGNA (03/12) écrivait « Signalétique au sol : 2
+ * flèches directionnelles + minimum 10 pictogrammes piétons ». La lecture en
+ * a fait deux lignes « Signalétique au sol », quantités 2 et 10 : flèches et
+ * piétons perdus, plus rien pour en calculer la surface peinte — et un
+ * article à 36 € retenu sur chacune.
+ *
+ * On relit le texte source : les lignes lues dont la désignation ne nomme ni
+ * flèche ni piéton, mais qu'une ligne du texte porte AVEC des flèches ou des
+ * piétons (et leurs quantités), sont refondues en UNE ligne au texte entier,
+ * que `signaletiqueDansTexte` sait compter. Rend le nombre de lignes refaites.
+ */
+export function recollerSignaletique(a: DocumentAnalysis, texte: string): number {
+  const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const nommeSigne = (s: string) => /\b(?:fleches?|pietons?)\b/.test(s);
+  const sources = (texte || '').split(/\r?\n/)
+    .map(brut => ({ brut: brut.replace(/^[\s*•·\-–>]+/, '').trim(), n: norm(brut) }))
+    .filter(s => s.n && nommeSigne(s.n));
+  if (!sources.length) return 0;
+
+  let refaites = 0;
+  const retirees = new Set<number>();
+  const remplacees = new Map<number, LigneAnalysee>();
+  a.lignes.forEach((l, i) => {
+    if (retirees.has(i) || remplacees.has(i)) return;
+    const d = norm(l.description || '');
+    if (d.length < 4 || nommeSigne(d)) return;
+    const source = sources.find(s => s.n.includes(d));
+    if (!source) return;
+    /* Les lignes sœurs : même désignation, quantité écrite sur la ligne du texte. */
+    const nombres = new Set((source.n.match(/\d+/g) ?? []).map(Number));
+    const soeurs = a.lignes
+      .map((m, j) => ({ m, j }))
+      .filter(({ m, j }) => j !== i && !retirees.has(j) && norm(m.description || '') === d
+        && (!m.quantite || nombres.has(m.quantite)));
+    if (l.quantite && !nombres.has(l.quantite)) return;
+    remplacees.set(i, {
+      ...l,
+      reference: '',
+      description: source.brut,
+      quantite: 1,
+      unite: undefined,
+      prixUnitaireHT: undefined,
+    });
+    for (const { j } of soeurs) retirees.add(j);
+    refaites++;
+  });
+  if (!refaites) return 0;
+  a.lignes = a.lignes
+    .map((l, i) => remplacees.get(i) ?? l)
+    .filter((_, i) => !retirees.has(i));
+  return refaites;
+}
+
 /** Un montant lu, nombre ou texte à la française ; `undefined` sinon. */
 export function nombreLu(v: unknown): number | undefined {
   if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;

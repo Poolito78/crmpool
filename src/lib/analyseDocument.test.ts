@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('pdfjs-dist', () => ({ GlobalWorkerOptions: {}, getDocument: vi.fn() }));
 vi.mock('./modelesIA', () => ({ appelerGemini: vi.fn(), texteGemini: vi.fn() }));
 
-import { verifierTotaux, nombreLu, sansFauxConseille, redresserMilliers, lignesParPosition, avecKits, decouperTexte, fusionnerAnalyses, type DocumentAnalysis } from './analyseDocument';
+import { verifierTotaux, nombreLu, sansFauxConseille, redresserMilliers, recollerSignaletique, lignesParPosition, avecKits, decouperTexte, fusionnerAnalyses, type DocumentAnalysis } from './analyseDocument';
 
 const doc = (a: Partial<DocumentAnalysis>): DocumentAnalysis =>
   ({ typeDocument: 'devis_fournisseur', lignes: [], ...a });
@@ -175,5 +175,33 @@ describe('fusionnerAnalyses', () => {
     expect(r.numeroDocument).toBe('T-2026');
     expect(r.totalHT).toBe(60);
     expect(r.lignes.map(x => x.reference)).toEqual(['A1', 'A2', 'A3']);
+  });
+});
+
+describe('recollerSignaletique', () => {
+  const texte = `*   Zonage de sécurité piéton (hachures jaune/noir) : ~ 26 m²
+*   Signalétique au sol : 2 flèches directionnelles + minimum 10 pictogrammes piétons`;
+  const analyse = (lignes: { description: string; quantite: number }[]) => ({
+    typeDocument: 'demande_devis', lignes: lignes.map(l => ({ reference: '', ...l })),
+  }) as unknown as DocumentAnalysis;
+
+  it('refond les deux lignes muettes en une ligne au texte entier', () => {
+    const a = analyse([
+      { description: 'Zonage de sécurité piéton (hachures jaune/noir)', quantite: 26 },
+      { description: 'Signalétique au sol', quantite: 2 },
+      { description: 'Signalétique au sol', quantite: 10 },
+    ]);
+    expect(recollerSignaletique(a, texte)).toBe(1);
+    expect(a.lignes).toHaveLength(2);
+    expect(a.lignes[0].description).toBe('Zonage de sécurité piéton (hachures jaune/noir)');
+    expect(a.lignes[1]).toMatchObject({
+      description: 'Signalétique au sol : 2 flèches directionnelles + minimum 10 pictogrammes piétons',
+      quantite: 1,
+    });
+  });
+
+  it('ne touche pas une ligne qui nomme déjà ses flèches', () => {
+    const a = analyse([{ description: 'Signalétique au sol : 2 flèches', quantite: 2 }]);
+    expect(recollerSignaletique(a, texte)).toBe(0);
   });
 });
