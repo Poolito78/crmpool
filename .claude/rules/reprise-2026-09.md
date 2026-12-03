@@ -751,8 +751,9 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
 - **Flowcoat SF41 = quatre variantes** (migration `20261203140000`,
   **appliquée** le 03/12, d'après la synthèse « Quatre systèmes ») :
   Filmogène 0,35-0,43, 0,5-1 mm, **Antidérapant quartzé ≈ 1-1,5 mm**
-  (créé : SF41 couche 1 0,275, QUARTZ0612 à refus SANS dosage — à saisir,
-  jamais supposé —, SF41 finition 0,8) et **Composite 2-3 mm** (l'ancien
+  (créé : SF41 couche 1 0,275, QUARTZ0612 à refus à **4 kg/m²** — dose
+  donnée par l'utilisateur le 03/12, migration `20261203160000` —, SF41
+  finition 0,8) et **Composite 2-3 mm** (l'ancien
   système « Flowcoat SF41 Composite », renommé). Le mot écrit choisit la
   variante (`parMotDeVariante` : « composite », « antidérapant »,
   « filmogène » — mot propre à une seule variante).
