@@ -500,3 +500,22 @@ describe('separerSignaletique', () => {
     expect(separerSignaletique('2 flèches directionnelles')).toBeUndefined();
   });
 });
+
+describe('Flowcoat SF41 : la demande nomme la variante (03/12)', () => {
+  const SF41 = [
+    systeme('Flowcoat SF41', 'Filmogène 0,35-0,43 mm'),
+    systeme('Flowcoat SF41', '0,5-1 mm'),
+    systeme('Flowcoat SF41', 'Antidérapant quartzé ≈ 1-1,5 mm'),
+    systeme('Flowcoat SF41', 'Composite 2-3 mm'),
+  ];
+  it('« composite », « antidérapant », « filmogène » retiennent leur variante', () => {
+    expect(rapprocherSysteme('150 m² Flowcoat SF41 composite', SF41)!.retenu?.variante).toBe('Composite 2-3 mm');
+    expect(rapprocherSysteme('Flowcoat SF41 antidérapant zone lavage', SF41)!.retenu?.variante).toBe('Antidérapant quartzé ≈ 1-1,5 mm');
+    expect(rapprocherSysteme('peinture flowcoat SF41 filmogène', SF41)!.retenu?.variante).toBe('Filmogène 0,35-0,43 mm');
+  });
+  it('sans mot de variante : les quatre restent à choisir', () => {
+    const r = rapprocherSysteme('Flowcoat SF41 atelier', SF41)!;
+    expect(r.retenu).toBeUndefined();
+    expect(r.variantes).toHaveLength(4);
+  });
+});

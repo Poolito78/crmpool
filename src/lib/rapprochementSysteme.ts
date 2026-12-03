@@ -578,6 +578,23 @@ function parFormat(variantes: Systeme[], motsDemande: Set<string>): Systeme[] {
 }
 
 /**
+ * LA DEMANDE NOMME LA VARIANTE (03/12) : « Flowcoat SF41 composite »,
+ * « SF41 antidérapant », « SF41 filmogène ». Le Composite vivait sous son
+ * propre nom ; devenu une variante de Flowcoat SF41, il doit se retrouver
+ * d'après le mot que le client écrit. Ne compte qu'un mot propre à UNE
+ * variante (ni nombre, ni « mm ») : un mot commun à deux ne départage rien.
+ */
+export function parMotDeVariante(variantes: Systeme[], motsDemande: Set<string>): Systeme[] {
+  const motsDe = (v: Systeme) => new Set(motsSignificatifs(v.variante || '')
+    .filter(m => m.length >= 4 && !/\d/.test(m))
+    .map(radical));
+  const mots = variantes.map(motsDe);
+  const compte = new Map<string, number>();
+  for (const s of mots) for (const m of s) compte.set(m, (compte.get(m) ?? 0) + 1);
+  return variantes.filter((_, i) => [...mots[i]].some(m => compte.get(m) === 1 && motsDemande.has(m)));
+}
+
+/**
  * Le système que désigne une demande, s'il y en a un.
  *
  * Tous les mots significatifs du nom doivent être présents. À plusieurs noms
@@ -742,6 +759,9 @@ function rapprochementDuNom(
     /* « Pavé rustique 15×20 » : le format désigne la variante. */
     retenu = parFormat(variantes, motsDemande)[0];
     pourquoi = `${meilleurNom} — ${retenu.variante} (format lu dans la demande)`;
+  } else if (parMotDeVariante(variantes, motsDemande).length === 1) {
+    retenu = parMotDeVariante(variantes, motsDemande)[0];
+    pourquoi = `${meilleurNom} — ${retenu.variante} (nommée dans la demande)`;
   } else if (epaisseurMm != null) {
     const parEpaisseur = variantes.filter(
       v => epaisseurDansTexte(v.variante || '') === epaisseurMm,

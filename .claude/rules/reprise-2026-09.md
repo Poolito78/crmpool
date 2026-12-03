@@ -748,6 +748,14 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   antidérapant. Sur un sol du document en SF41, les zones de marquage le
   prennent d'office (`marquagesSurExistant` : marquage dont le nom porte un
   code du système du sol — SF41, 319 —, sinon 319 Concrete).
+- **Flowcoat SF41 = quatre variantes** (migration `20261203140000`,
+  **appliquée** le 03/12, d'après la synthèse « Quatre systèmes ») :
+  Filmogène 0,35-0,43, 0,5-1 mm, **Antidérapant quartzé ≈ 1-1,5 mm**
+  (créé : SF41 couche 1 0,275, QUARTZ0612 à refus SANS dosage — à saisir,
+  jamais supposé —, SF41 finition 0,8) et **Composite 2-3 mm** (l'ancien
+  système « Flowcoat SF41 Composite », renommé). Le mot écrit choisit la
+  variante (`parMotDeVariante` : « composite », « antidérapant »,
+  « filmogène » — mot propre à une seule variante).
 - **« Chiffrer en système » sur chaque ZONE** du système du document
   (flèches, pictogrammes, hachures) : un système choisi fait de la ligne une
   ligne système (`systemeManuel`) ; « aucun » la ramène dans les zones.
