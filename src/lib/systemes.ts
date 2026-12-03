@@ -672,7 +672,6 @@ export function chiffrerZones(
     }
   }
 
-  const surfaceTotale = utiles.reduce((s, z) => s + z.surfaceM2, 0);
   const communs = [...cumul.values()].map(l => {
     const kg = Math.round(l.quantiteKg * 1000) / 1000;
     const c = l.composant;
@@ -686,8 +685,11 @@ export function chiffrerZones(
         ? explicationM2(kg, `${kg} m²`)
         : l.kits
         ? `${l.kits} kits de ${systeme.surfaceKitM2} m² × ${c.consommation} kg/m² = ${kg} kg`
-        : c.consommation != null
-          ? `${c.consommation} kg/m² × ${Math.round(surfaceTotale * 1000) / 1000} m² = ${kg} kg`
+        /* La surface que CE composant couvre : le primaire ne passe pas sous
+           le noir d'une hachure posé par-dessus — 588 kg à 0,5 font 1 176 m²,
+           pas les 1 189 m² peints. */
+        : c.consommation
+          ? `${c.consommation} kg/m² × ${Math.round(kg / c.consommation * 1000) / 1000} m² = ${kg} kg`
           : `${kg} kg`;
     return { ...l, quantiteKg: kg, contenants, explication };
   });

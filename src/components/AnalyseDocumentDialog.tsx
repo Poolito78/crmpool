@@ -5772,7 +5772,24 @@ const [contratOdoo, setContratOdoo] = useState<
         });
       }
 
-      return enPhases(sys, entete, rangees);
+      /* LE RÉSUMÉ DE LA DEMANDE, au-dessus du groupe : ce que le client a
+         écrit et d'où sort la surface — « Bandes de délimitation (jaune) :
+         400 ml × 0,08 m = 32 m² », la pose d'une hachure en plus. */
+      const demande = (libelleManuel[i] || l.description || l.reference || '').trim();
+      const hachure = hachureDeLigne(i);
+      const fr2 = (n: number) => String(Math.round(n * 1000) / 1000).replace('.', ',');
+      const pose = hachure
+        ? ((modeHachure[i] ?? 'superpose') === 'superpose'
+          ? ` — ${hachure[0]} sur ${fr2(surface)} m² + ${hachure[1]} par-dessus sur ${fr2(surface / 2)} m²`
+          : ` — ${hachure[0]} sur ${fr2(surface / 2)} m² + ${hachure[1]} sur ${fr2(surface / 2)} m²`)
+        : '';
+      const resume: LigneDevis[] = demande ? [{
+        id: generateId(), type: 'texte',
+        description: `${demande} : ${calculSurfaceDeLigne(i, l.quantite) ?? `${fr2(surface)} m²`}${pose}`,
+        quantite: 0, unite: '', prixUnitaireHT: 0, tva: 0, remise: 0,
+      }] : [];
+
+      return enPhases(sys, entete, rangees, resume);
     };
 
     /**
@@ -5795,29 +5812,40 @@ const [contratOdoo, setContratOdoo] = useState<
         const c = sys.composants.find(x => x.id === id || id.startsWith(`${x.id}:`));
         return c?.groupe ? libelle(c.groupe) : undefined;
       };
+      /* LE RÉSUMÉ DE LA DEMANDE AU-DESSUS DES GROUPES (03/12) : placées
+         sous l'en-tête du premier groupe, les zones semblaient faire partie
+         du primaire. Chaque groupe se ferme (repère de sous-total), pour
+         que le résumé du système suivant ne tombe pas dans son dernier
+         groupe. */
+      const fermer = (): LigneDevis => ({
+        id: generateId(), type: 'soustotal', description: '',
+        quantite: 0, unite: '', prixUnitaireHT: 0, tva: 0, remise: 0,
+      });
       /* Un modèle sans aucun groupe garde son en-tête unique. */
       if (sys.depuisDevis && !sys.composants.some(c => c.groupe)) {
-        return [entete, ...tete, ...rangees.map(r => r.ligne)];
+        return [...tete, entete, ...rangees.map(r => r.ligne), fermer()];
       }
-      const out: LigneDevis[] = [];
+      const out: LigneDevis[] = [...tete];
       let courante: string | undefined;
       for (const { composantId, ligne } of rangees) {
         const phase = (sys.depuisDevis ? groupeDe(composantId) : phases.get(composantId))
           ?? courante ?? 'Masse';
         if (phase !== courante) {
           const premier = courante === undefined;
+          if (!premier) out.push(fermer());
           out.push({
             ...entete, id: generateId(),
             description: !premier ? phase
               : entete.description.toLowerCase().startsWith(phase.toLowerCase()) ? entete.description
                 : `${phase} — ${entete.description}`,
           });
-          if (premier) out.push(...tete);
           courante = phase;
         }
         out.push(ligne);
       }
-      return out.length ? out : [entete, ...tete];
+      if (courante === undefined) return [...tete, entete, fermer()];
+      out.push(fermer());
+      return out;
     };
 
     /**
