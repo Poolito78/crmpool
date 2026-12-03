@@ -1025,6 +1025,8 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
   }), [tailleSignaletique]);
   /** Taille d'un petit mélange choisie, en m² (2, 1, 0,5). Absente : celle de la fiche. */
   const [tailleMelange, setTailleMelange] = useState<Record<number, number>>({});
+  /** Chiffrage au kilo (grand mélange) choisi au lieu des kits, par ligne. */
+  const [auKilo, setAuKilo] = useState<Record<number, boolean>>({});
   /** RAL d'un pigment saisi à l'écran. Clé : « <rang ou doc>:<couleur> ». Vide = à préciser. */
   const [ralTeinte, setRalTeinte] = useState<Record<string, string>>({});
   /** Composants facultatifs cochés. Clé : « <indice>:<id du composant> ». */
@@ -1782,7 +1784,7 @@ const [contratOdoo, setContratOdoo] = useState<
     odooDOfficeRef.current = new Set();
     setQuantiteManuelle({}); setPrixManuel({});
     setVarianteSysteme({}); setSurfaceSysteme({}); setLargeurBande({}); setTailleSignaletique({}); setOptionsSysteme({}); setVarianteDocument('');
-    setSystemeDocumentManuel(''); setModeHachure({}); setTailleMelange({}); setRalTeinte({});
+    setSystemeDocumentManuel(''); setModeHachure({}); setTailleMelange({}); setAuKilo({}); setRalTeinte({});
     setSystemeManuel({}); setNoteSysteme({});
     setLibelleManuel({}); setRetraitLigne({});
     /* Les options d'ensemble sont indexées sur le RANG de la ligne : gardées
@@ -3201,6 +3203,16 @@ const [contratOdoo, setContratOdoo] = useState<
   [systemesDetectes, bandeDeLigne]);
 
   /**
+   * LES KITS SONT PROPOSÉS AUSSI AU-DELÀ DU PLAFOND (03/12) : 100 m² de 319
+   * Concrete partaient au kilo — 3 seaux, 20 SNL, 20 pigments — sans dire que
+   * ce sont 20 kits de 5 m². Le kit est désormais le chiffrage par défaut ;
+   * « au kilo (grand mélange) » reste au choix sur une surface pleine.
+   */
+  const enKits = useCallback((i: number, quantite?: number | null) =>
+    estBandeEtroite(i, quantite) || !auKilo[i],
+  [estBandeEtroite, auKilo]);
+
+  /**
    * Le système d'une ligne, décliné sur sa surface.
    *
    * Le poids du contenant vient de l'article du catalogue : c'est lui qui
@@ -3240,7 +3252,7 @@ const [contratOdoo, setContratOdoo] = useState<
     const hachure = hachureDeLigne(i);
     if (hachure) {
       return finir(lignesDeHachure(sys, surfaceDeLigne(i, quantite), hachure, modeHachure[i] ?? 'superpose', {
-        conditionnelsRetenus: retenus, poidsParProduit, bande: estBandeEtroite(i, quantite),
+        conditionnelsRetenus: retenus, poidsParProduit, bande: enKits(i, quantite),
       }));
     }
     const specifique = sys.composants.find(c => retenus.has(c.id) && teinteDuComposant(c));
@@ -3248,10 +3260,10 @@ const [contratOdoo, setContratOdoo] = useState<
       conditionnelsRetenus: retenus,
       /* Une bande de 0,10 m se trace en petits mélanges, quelle que soit sa
          longueur : un mélange de 20 kg prend avant d'être posé. */
-      bande: estBandeEtroite(i, quantite),
+      bande: enKits(i, quantite),
       poidsParProduit,
     }));
-  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, estBandeEtroite, hachureDeLigne, modeHachure, tailleMelange, result, texteDemande]);
+  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, enKits, hachureDeLigne, modeHachure, tailleMelange, result, texteDemande]);
 
   /** La taille de mélange retenue pour une ligne, en m² : la sienne, sinon celle de la fiche. */
   const tailleMelangeDe = useCallback((i: number): number | undefined => {
@@ -5766,13 +5778,15 @@ const [contratOdoo, setContratOdoo] = useState<
          le devis aligne huit seaux et trois pots sans dire de quoi ils sont la
          mise en œuvre. Il ne compte pas dans les totaux. */
       /* Une bande en petits mélanges : combien de mètres linéaires par mélange. */
-      const kits = declinees.find(ls => ls.kits)?.kits ?? kitsPour(sys, surface, estBandeEtroite(i, l.quantite));
+      const kits = declinees.find(ls => ls.kits)?.kits ?? kitsPour(sys, surface, enKits(i, l.quantite));
       const taille = tailleMelangeDe(i);
       const largeur = surfaceSysteme[i] == null
         ? bandeDeLigne(i, l.quantite)?.largeurM ?? systemesDetectes.get(i)?.trace?.largeurM : undefined;
-      const parMelange = kits && largeur && taille
-        ? ` · ${kits} mélange${kits > 1 ? 's' : ''} de ${String(Math.round(taille / largeur * 10) / 10).replace('.', ',')} ml`
-        : '';
+      /* Combien de kits, et ce que chacun réalise : des ml sur une bande, des m² sinon. */
+      const parMelange = !kits || !taille ? ''
+        : largeur
+          ? ` · ${kits} mélange${kits > 1 ? 's' : ''} de ${String(Math.round(taille / largeur * 10) / 10).replace('.', ',')} ml`
+          : ` · ${kits} kit${kits > 1 ? 's' : ''} de ${String(taille).replace('.', ',')} m²`;
       const entete: LigneDevis = {
         id: generateId(), type: 'groupe',
         description: `${sys.nom}${sys.variante ? ` — ${sys.variante}` : ''} · ${
@@ -8461,8 +8475,11 @@ const [contratOdoo, setContratOdoo] = useState<
                                             /* Le chiffrage compte les mélanges — hachures
                                                superposées et petits mélanges compris. */
                                             const kits = declinees.find(ls => ls.kits)?.kits
-                                              ?? kitsPour(sys, surface, etroite);
+                                              ?? kitsPour(sys, surface, enKits(i, l.quantite));
                                             const taille = tailleMelangeDe(i) ?? sys.surfaceKitM2;
+                                            /* Au-delà du plafond de la fiche, le grand mélange au kilo reste au choix. */
+                                            const kiloPossible = !etroite && !!sys.surfaceKitM2
+                                              && sys.kitSurfaceMaxM2 != null && surface > sys.kitSurfaceMaxM2;
                                             /* Sur une bande, le mélange se compte en mètres
                                                linéaires : 5 m² ÷ 0,08 m = 62,5 ml. */
                                             const largeur = surfaceSysteme[i] == null
@@ -8470,28 +8487,41 @@ const [contratOdoo, setContratOdoo] = useState<
                                             const ml = (m2: number) => largeur
                                               ? ` · ${String(Math.round(m2 / largeur * 10) / 10).replace('.', ',')} ml` : '';
                                             const tailles = taillesDeMelange(sys);
-                                            if (!kits) return null;
+                                            if (!kits && !(kiloPossible && auKilo[i])) return null;
+                                            /* DES KITS PLUS PETITS : 2, 1 ou 0,5 m², un sachet
+                                               SNLC dosé par kit ; ou le grand mélange au kilo. */
+                                            const choix = (
+                                              <Select
+                                                value={kiloPossible && auKilo[i] ? 'kilo' : String(taille)}
+                                                onValueChange={v => {
+                                                  if (v === 'kilo') { setAuKilo(pr => ({ ...pr, [i]: true })); return; }
+                                                  setAuKilo(pr => { const n = { ...pr }; delete n[i]; return n; });
+                                                  setTailleMelange(pr => ({ ...pr, [i]: Number(v) }));
+                                                }}
+                                              >
+                                                <SelectTrigger className="h-6 w-auto min-w-[9rem] text-[11px] font-medium">
+                                                  <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                  {tailles.map(t => (
+                                                    <SelectItem key={t} value={String(t)} className="text-xs">
+                                                      {String(t).replace('.', ',')} m² à réaliser par kit{ml(t)}{t === sys.surfaceKitM2 ? ' (fiche)' : ''}
+                                                    </SelectItem>
+                                                  ))}
+                                                  {kiloPossible && (
+                                                    <SelectItem value="kilo" className="text-xs">au kilo (grand mélange)</SelectItem>
+                                                  )}
+                                                </SelectContent>
+                                              </Select>
+                                            );
+                                            if (!kits) {
+                                              return <span className="flex flex-wrap items-center gap-1 text-primary">Chiffré {choix}</span>;
+                                            }
                                             return (
                                               <span className="flex flex-wrap items-center gap-1 text-primary">
-                                                {kits} petit{kits > 1 ? 's' : ''} mélange{kits > 1 ? 's' : ''}{etroite ? ' (bande)' : ''} de
-                                                {/* DES MÉLANGES PLUS PETITS : 2, 1 ou 0,5 m², un
-                                                    sachet SNLC dosé par mélange. */}
-                                                <Select
-                                                  value={String(taille)}
-                                                  onValueChange={v => setTailleMelange(pr => ({ ...pr, [i]: Number(v) }))}
-                                                >
-                                                  <SelectTrigger className="h-6 w-auto min-w-[9rem] text-[11px] font-medium">
-                                                    <SelectValue />
-                                                  </SelectTrigger>
-                                                  <SelectContent>
-                                                    {tailles.map(t => (
-                                                      <SelectItem key={t} value={String(t)} className="text-xs">
-                                                        {String(t).replace('.', ',')} m²{ml(t)}{t === sys.surfaceKitM2 ? ' (fiche)' : ''}
-                                                      </SelectItem>
-                                                    ))}
-                                                  </SelectContent>
-                                                </Select>
-                                                {largeur && taille ? <strong>{ml(taille).replace(' · ', '')} par mélange</strong> : null}
+                                                {kits} kit{kits > 1 ? 's' : ''}{etroite ? ' (bande)' : ''} de
+                                                {choix}
+                                                {largeur && taille ? <strong>{ml(taille).replace(' · ', '')} par kit</strong> : null}
                                               </span>
                                             );
                                           })()}

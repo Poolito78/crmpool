@@ -696,6 +696,15 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   « à peser ». Vérifié en production : 32 m² en 2 m² = 16 mélanges de 25 ml,
   16 SNLC-1, 16 PIGMENT02, 1 seau de 319. Ligne système seulement (pas les
   zones du système du document).
+- **Kits par défaut, même au-delà de 50 m²** (03/12, `enKits`, état `auKilo`) :
+  100 m² de 319 Concrete = « 20 kits de 5 m² à réaliser par kit », repris dans
+  l'en-tête du groupe au devis ; « au kilo (grand mélange) » reste au choix
+  au-delà du plafond `kit_surface_max_m2`. Ligne système seulement.
+- **Flèches et piétons comptés sans cote** (03/12, `signaletiqueDansTexte`,
+  état `tailleSignaletique`) : « 2 flèches + minimum 10 pictogrammes piétons »
+  → flèche de **1 m** (0,06 m²), piéton de **1 000 mm** (0,129 m²) par
+  défaut, taille au choix par sorte. Le nombre est écrit, sinon la quantité
+  quand la ligne ne compte qu'une sorte ; jamais supposé.
 - **Deux couleurs sur une ligne système** (« Passages piétons (jaune et
   noir) ») = deux pigments, comme une hachure (`hachureDeLigne` lit
   `couleursDansTexte`). **Chaque pigment affiche son RAL, modifiable**
