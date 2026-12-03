@@ -723,6 +723,16 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   écrite, la zone prend le blanc — donc le pigment blanc au chiffrage du
   système, RAL 9010 à défaut de devis réalisé (`ralDeTeinte`). Teinte au
   choix sur la zone (`couleurZone`). Ni un passage piéton ni des hachures.
+- **Marquage sur existant Flowfast 319 Unpigmented** (migration
+  `20261203100000`, **appliquée** le 03/12) : au choix, à côté du 319
+  Concrete qui reste le défaut. Deux couches de 319 Unpigmented pigmenté,
+  sans charge, **0,7 kg/m² de résine pour les deux couches** (0,35 par
+  couche — interprétation à confirmer), pigment 10 % = 0,07 kg/m² en
+  PIGMENT04 (un sachet de 0,4 kg par kit de 5 m²), Clear en option. Ne sort
+  d'office que si la demande dit « unpigmented » (tous les mots du nom).
+- **« Chiffrer en système » sur chaque ZONE** du système du document
+  (flèches, pictogrammes, hachures) : un système choisi fait de la ligne une
+  ligne système (`systemeManuel`) ; « aucun » la ramène dans les zones.
 - **× sur chaque composant d'une ligne système** (`composantsRetires`) : la
   ligne sort de l'écran, du total et du devis ; « Retirés : … » la rétablit
   d'un clic (outillage de la fiche, etc.).

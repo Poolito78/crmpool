@@ -528,3 +528,24 @@ describe('mélanges plus petits que la fiche (02/12)', () => {
     expect(pigment.explication).toContain('à peser');
   });
 });
+
+describe('Marquage sur existant Flowfast 319 Unpigmented (deux couches, 03/12)', () => {
+  const DEUX_COUCHES: Systeme = {
+    id: 'mx2', nom: 'Marquage sur existant Flowfast 319 Unpigmented', support: 'tous', actif: true,
+    surfaceKitM2: 5, kitSurfaceMaxM2: 50,
+    composants: [
+      composant({ id: 'r', libelle: 'Flowfast 319 Unpigmented (2 couches)', role: 'couches teintées - liant', consommation: 0.7, auKit: true, conditionnementKg: 20 }),
+      composant({ id: 'p', libelle: 'Pigment (0,4 kg)', role: 'couches teintées - pigment', consommation: 0.07, auKit: true, conditionnementKg: 0.4 }),
+    ],
+  };
+  it('32 m² de bandes : 7 kits, 24,5 kg de résine en 2 seaux, 7 sachets de pigment', () => {
+    const [r, p] = declinerSysteme(DEUX_COUCHES, 32, { bande: true });
+    expect(r.quantiteKg).toBeCloseTo(24.5);
+    expect(r.contenants).toBe(2);
+    expect(p.quantiteKg).toBeCloseTo(2.45);
+    expect(p.contenants).toBe(7);
+  });
+  it('se range en « Marquage sur existant »', () => {
+    expect([...new Set(phasesDuSysteme(DEUX_COUCHES).values())]).toEqual(['Marquage sur existant']);
+  });
+});

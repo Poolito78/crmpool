@@ -8301,6 +8301,36 @@ const [contratOdoo, setContratOdoo] = useState<
                                         </Select>
                                       </span>
                                     )}
+                                    {/* UN SYSTÈME PROPRE À LA ZONE, comme sur une ligne
+                                        système (passages piétons) : choisi ici, la
+                                        ligne quitte le chiffrage commun et a le sien ;
+                                        « aucun » sur cette ligne l'y ramène. */}
+                                    {nomsSystemes.length > 0 && (
+                                      <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                                        <span>Chiffrer en système :</span>
+                                        <Select
+                                          value="__document__"
+                                          onValueChange={v => {
+                                            if (v === '__document__') return;
+                                            setSystemeManuel(pr => ({ ...pr, [i]: v }));
+                                            setVarianteSysteme(pr => { const n = { ...pr }; delete n[i]; return n; });
+                                          }}
+                                        >
+                                          <SelectTrigger className="h-7 w-56 text-[11px]">
+                                            <SelectValue />
+                                          </SelectTrigger>
+                                          <SelectContent>
+                                            <SelectItem value="__document__" className="text-xs">
+                                              {systemeDuDocument?.nom ?? 'système du document'} (commun)
+                                            </SelectItem>
+                                            <SelectSeparator />
+                                            {nomsSystemes.map(n => (
+                                              <SelectItem key={n} value={n} className="text-xs">{n}</SelectItem>
+                                            ))}
+                                          </SelectContent>
+                                        </Select>
+                                      </span>
+                                    )}
                                     {/* HACHURES À DEUX TEINTES : deux poses au choix. */}
                                     {zone.hachure && (() => {
                                       const [a, b] = zone.hachure;
