@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  rapprocherSysteme, nomsCandidats, systemeImpose, composantDemande, precisionDemande, lineaireDeDemande, surfaceDepuisLineaire, surfaceDeDemande, epaisseurDansTexte, surfaceDansTexte, traceDansTexte, zoneDeDemande, surfaceFleche, surfacePictogramme, signaletiqueDansTexte,
+  rapprocherSysteme, nomsCandidats, systemeImpose, composantDemande, precisionDemande, lineaireDeDemande, surfaceDepuisLineaire, surfaceDeDemande, epaisseurDansTexte, surfaceDansTexte, traceDansTexte, zoneDeDemande, surfaceFleche, surfacePictogramme, signaletiqueDansTexte, separerSignaletique,
 } from './rapprochementSysteme';
 import { declinerSysteme, type Systeme, type SystemeComposant } from './systemes';
 
@@ -483,5 +483,20 @@ describe('flèches et pictogrammes en blanc par défaut', () => {
   it('un passage piéton ou des hachures ne passent pas en blanc', () => {
     expect(zoneDeDemande('Zonage de sécurité piéton (hachures jaune/noir) : 26 m²', 26, 'm²')?.couleurParDefaut).toBeUndefined();
     expect(zoneDeDemande('Passage piéton 4 m x 3 m', 1)?.couleur).toBeUndefined();
+  });
+});
+
+describe('separerSignaletique', () => {
+  it('coupe la ligne en flèches et piétons, mots du client, en-tête gardé', () => {
+    const r = separerSignaletique('Signalétique au sol : 2 flèches directionnelles + minimum 10 pictogrammes piétons');
+    expect(r).toEqual({
+      fleche: 'Signalétique au sol : 2 flèches directionnelles',
+      pieton: 'Signalétique au sol : minimum 10 pictogrammes piétons',
+    });
+    expect(signaletiqueDansTexte(r!.fleche)?.surfaceM2).toBeCloseTo(0.12);
+    expect(signaletiqueDansTexte(r!.pieton)?.elements[0].nombre).toBe(10);
+  });
+  it('rien à couper sur une ligne d\'une seule sorte', () => {
+    expect(separerSignaletique('2 flèches directionnelles')).toBeUndefined();
   });
 });

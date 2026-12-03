@@ -100,7 +100,7 @@ import { fusionnerSystemes, noteDeComposant, systemesDeDevis } from '@/lib/syste
 import {
   rapprocherSysteme, nomsCandidats, systemeImpose, composantDemande, precisionDemande, surfaceDeDemande, zoneDeDemande,
   lineaireDeDemande, surfaceDepuisLineaire, estDemandeDeBande, surfaceDeBande, couleurDansTexte, couleursDansTexte,
-  signaletiqueDansTexte, TAILLES_FLECHE_M, TAILLES_PIETON_M,
+  signaletiqueDansTexte, separerSignaletique, TAILLES_FLECHE_M, TAILLES_PIETON_M,
   type RapprochementSysteme, type ZoneDemande, type GenreSignaletique, type ElementSignaletique,
 } from '@/lib/rapprochementSysteme';
 import {
@@ -247,7 +247,9 @@ function ChampsSignaletique({ elements, onChange }: {
                 ))}
               </SelectContent>
             </Select>
-            <span className="text-muted-foreground">= {fr(e.surfaceM2)} m²</span>
+            <span className="text-muted-foreground">
+              × {fr(e.unitaireM2)} m²/u = <strong className="font-medium text-foreground">{fr(e.surfaceM2)} m²</strong>
+            </span>
           </span>
         );
       })}
@@ -1056,6 +1058,12 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
   const [tailleSignaletique, setTailleSignaletique] = useState<Record<string, number>>({});
   /** Teinte choisie pour une zone de flèches / pictogrammes (blanc par défaut). */
   const [couleurZone, setCouleurZone] = useState<Record<number, string>>({});
+  /**
+   * « 2 flèches + 10 piétons » coupée en deux lignes (au choix) : la ligne
+   * d'origine garde les flèches, sa jumelle (ajoutée en fin de demande, pour
+   * ne pas décaler les réglages des autres lignes) les piétons.
+   */
+  const [paireSignaletique, setPaireSignaletique] = useState<Record<number, { jumelle: number; origine: string }>>({});
   const taillesDeLigne = useCallback((i: number): Partial<Record<GenreSignaletique, number>> => ({
     fleche: tailleSignaletique[`${i}:fleche`], pieton: tailleSignaletique[`${i}:pieton`],
   }), [tailleSignaletique]);
@@ -1233,6 +1241,84 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
       bloc?.querySelector<HTMLInputElement>('input')?.focus();
     }, 50);
   }, [result]);
+  /** Sépare flèches et piétons en deux lignes : chacune sa taille de kit. */
+  const separerFlechesPietons = useCallback((i: number) => {
+    const l = result?.lignes?.[i];
+    if (!l) return;
+    const origine = libelleManuel[i] ?? [l.reference, l.description].filter(Boolean).join(' ').trim();
+    const parts = separerSignaletique(origine);
+    if (!parts) return;
+    const rang = result!.lignes.length;
+    setResult(prev => prev ? {
+      ...prev,
+      lignes: [
+        ...prev.lignes.map((m, j) => (j === i ? { ...m, reference: '', description: parts.fleche, quantite: 1 } : m)),
+        { reference: '', description: parts.pieton, quantite: 1 },
+      ],
+    } : prev);
+    setLibelleManuel(pr => { const n = { ...pr }; delete n[i]; return n; });
+    /* Une surface tapée valait pour les deux : chaque ligne recalcule la sienne. */
+    setSurfaceSysteme(pr => { const n = { ...pr }; delete n[i]; return n; });
+    /* La jumelle reprend le système, la variante, la taille et la teinte. */
+    if (systemeManuel[i] !== undefined) setSystemeManuel(pr => ({ ...pr, [rang]: systemeManuel[i] }));
+    if (varianteSysteme[i] !== undefined) setVarianteSysteme(pr => ({ ...pr, [rang]: varianteSysteme[i] }));
+    if (couleurZone[i] !== undefined) setCouleurZone(pr => ({ ...pr, [rang]: couleurZone[i] }));
+    setTailleSignaletique(pr => {
+      const n = { ...pr };
+      if (pr[`${i}:pieton`] != null) { n[`${rang}:pieton`] = pr[`${i}:pieton`]; delete n[`${i}:pieton`]; }
+      return n;
+    });
+    setRalTeinte(pr => {
+      const n = { ...pr };
+      for (const [k, v] of Object.entries(pr)) if (k.startsWith(`${i}:`)) n[`${rang}:${k.slice(String(i).length + 1)}`] = v;
+      return n;
+    });
+    setPaireSignaletique(pr => ({ ...pr, [i]: { jumelle: rang, origine } }));
+  }, [result, libelleManuel, systemeManuel, varianteSysteme, couleurZone]);
+
+  /** Regroupe : la ligne d'origine reprend son texte, la jumelle s'en va. */
+  const regrouperFlechesPietons = useCallback((i: number) => {
+    const paire = paireSignaletique[i];
+    if (!paire || !result) return;
+    const { jumelle, origine } = paire;
+    const derniere = jumelle === result.lignes.length - 1;
+    setResult(prev => prev ? {
+      ...prev,
+      lignes: prev.lignes
+        .map((m, j) => (j === i ? { ...m, description: origine } : m))
+        /* Dernière ligne : retirée. Sinon (des lignes ont été ajoutées après),
+           mise de côté comme une ligne retirée, sans rien décaler. */
+        .filter((_, j) => !(derniere && j === jumelle)),
+    } : prev);
+    setSurfaceSysteme(pr => { const n = { ...pr }; delete n[i]; return n; });
+    const taillePieton = tailleSignaletique[`${jumelle}:pieton`];
+    if (taillePieton != null) setTailleSignaletique(pr => ({ ...pr, [`${i}:pieton`]: taillePieton }));
+    if (derniere) {
+      const sans = <T,>(pr: Record<number, T>) => { const n = { ...pr }; delete n[jumelle]; return n; };
+      setSystemeManuel(sans); setVarianteSysteme(sans); setCouleurZone(sans); setLibelleManuel(sans);
+      setSurfaceSysteme(sans); setRetraitLigne(sans);
+    } else {
+      setRetraitLigne(pr => ({ ...pr, [jumelle]: true }));
+    }
+    setPaireSignaletique(pr => { const n = { ...pr }; delete n[i]; return n; });
+  }, [paireSignaletique, result, tailleSignaletique]);
+
+  /** Le lien « séparer » / « regrouper » d'une ligne de flèches et piétons. */
+  const lienPaireSignaletique = (i: number, deuxSortes: boolean) => (
+    paireSignaletique[i] ? (
+      <button type="button" className="text-[11px] text-primary underline-offset-2 hover:underline"
+        onClick={() => regrouperFlechesPietons(i)}>
+        regrouper flèches et piétons sur une ligne
+      </button>
+    ) : deuxSortes ? (
+      <button type="button" className="text-[11px] text-primary underline-offset-2 hover:underline"
+        title="Une ligne pour les flèches, une pour les piétons : chacune choisit sa taille de kit"
+        onClick={() => separerFlechesPietons(i)}>
+        séparer flèches et piétons (2 lignes)
+      </button>
+    ) : null
+  );
+
   /** Les noms de système, une fois chacun — le sélecteur de ligne les offre. */
   const nomsSystemes = useMemo(() => [...new Set(systemes.map(s => s.nom))], [systemes]);
   const { regles } = useReglesAccompagnement();
@@ -1833,7 +1919,7 @@ const [contratOdoo, setContratOdoo] = useState<
     setChoixProduit({}); setChoixOdoo({}); setChoixOdooPlus({}); setRefusOdoo(new Set()); setDcClientId(''); setDcExclues({}); setDcPrix({}); setDcDocClasse(false);
     odooDOfficeRef.current = new Set();
     setQuantiteManuelle({}); setPrixManuel({});
-    setVarianteSysteme({}); setSurfaceSysteme({}); setLargeurBande({}); setTailleSignaletique({}); setCouleurZone({}); setOptionsSysteme({}); setVarianteDocument('');
+    setVarianteSysteme({}); setSurfaceSysteme({}); setLargeurBande({}); setTailleSignaletique({}); setCouleurZone({}); setPaireSignaletique({}); setOptionsSysteme({}); setVarianteDocument('');
     setSystemeDocumentManuel(''); setModeHachure({}); setTailleMelange({}); setComposantsRetires({}); setAuKilo({}); setKitsZone({}); setKitsAuChoix({}); setRalTeinte({});
     setSystemeManuel({}); setNoteSysteme({});
     setLibelleManuel({}); setRetraitLigne({});
@@ -8279,6 +8365,7 @@ const [contratOdoo, setContratOdoo] = useState<
                                       <ChampsSignaletique elements={zone.signaletique}
                                         onChange={(g, t) => setTailleSignaletique(pr => ({ ...pr, [`${i}:${g}`]: t }))} />
                                     )}
+                                    {zone.signaletique && lienPaireSignaletique(i, zone.signaletique.length > 1)}
                                     {/* Flèches et pictogrammes : blanc sans couleur
                                         écrite, teinte au choix — elle fait le pigment. */}
                                     {!zone.hachure && (zone.signaletique || zone.couleurParDefaut) && (
@@ -8746,6 +8833,7 @@ const [contratOdoo, setContratOdoo] = useState<
                                             <div className="flex flex-wrap items-center gap-2 rounded px-1 py-0.5">
                                               <ChampsSignaletique elements={s.elements}
                                                 onChange={(g, t) => setTailleSignaletique(pr => ({ ...pr, [`${i}:${g}`]: t }))} />
+                                              {lienPaireSignaletique(i, s.elements.length > 1)}
                                             </div>
                                           ) : null;
                                         })()}

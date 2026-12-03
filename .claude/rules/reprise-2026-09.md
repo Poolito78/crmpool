@@ -733,6 +733,13 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
 - **« Chiffrer en système » sur chaque ZONE** du système du document
   (flèches, pictogrammes, hachures) : un système choisi fait de la ligne une
   ligne système (`systemeManuel`) ; « aucun » la ramène dans les zones.
+- **Flèches et piétons : une ligne ou deux, au choix** (03/12,
+  `separerSignaletique`, `paireSignaletique`) : « séparer flèches et piétons
+  (2 lignes) » garde les flèches sur la ligne et ajoute les piétons EN FIN de
+  demande (aucun réglage d'une autre ligne ne se décale) ; système, variante,
+  teinte et taille suivent ; chacune choisit sa taille de kit. « regrouper »
+  défait (la jumelle est retirée si elle est la dernière, sinon mise en ligne
+  retirée). Les tailles affichent les m² à l'unité et le total.
 - **× sur chaque composant d'une ligne système** (`composantsRetires`) : la
   ligne sort de l'écran, du total et du devis ; « Retirés : … » la rétablit
   d'un clic (outillage de la fiche, etc.).

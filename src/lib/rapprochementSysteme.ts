@@ -388,6 +388,28 @@ export function signaletiqueDansTexte(
   return { elements, surfaceM2, calcul: `${elements.map(morceau).join(' + ')} = ${enFrancais(surfaceM2)} m²` };
 }
 
+/**
+ * UNE LIGNE « 2 FLÈCHES + 10 PICTOGRAMMES PIÉTONS » COUPÉE EN DEUX, au choix
+ * de l'utilisateur (03/12) : chacune garde son système et choisit sa taille
+ * de kit. Les morceaux sont ceux du client (« 2 flèches directionnelles »,
+ * « minimum 10 pictogrammes piétons »), précédés de ce qui annonce la ligne
+ * (« Signalétique au sol : »). `undefined` si la ligne ne porte pas les deux.
+ */
+export function separerSignaletique(texte: string): { fleche: string; pieton: string } | undefined {
+  const s = signaletiqueDansTexte(texte);
+  if (!s || s.elements.length < 2) return undefined;
+  const deux = texte.indexOf(':');
+  const tete = deux >= 0 ? texte.slice(0, deux).trim() : '';
+  const corps = deux >= 0 ? texte.slice(deux + 1) : texte;
+  const morceaux = corps.split(/\s*(?:\+|,|;|\bet\b)\s*/i).map(m => m.trim()).filter(Boolean);
+  const trouver = (motif: RegExp) => morceaux.find(m => motif.test(normaliser(m)));
+  const prefixe = (m: string) => (tete ? `${tete} : ${m}` : m);
+  const nombre = (g: GenreSignaletique) => s.elements.find(e => e.genre === g)!.nombre;
+  const fleche = trouver(/\bfleches?\b/) ?? `${nombre('fleche')} flèche${nombre('fleche') > 1 ? 's' : ''}`;
+  const pieton = trouver(/\bpietons?\b/) ?? `${nombre('pieton')} pictogrammes piétons`;
+  return { fleche: prefixe(fleche), pieton: prefixe(pieton) };
+}
+
 export interface ZoneDemande {
   surfaceM2: number;
   bande: boolean;
