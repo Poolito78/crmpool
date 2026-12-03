@@ -470,3 +470,18 @@ describe('deux couleurs nommées sur une ligne (02/12)', () => {
     expect(couleursDansTexte('Bandes de délimitation (jaune)')).toEqual(['jaune']);
   });
 });
+
+describe('flèches et pictogrammes en blanc par défaut', () => {
+  it('sans couleur écrite : blanc, signalé comme défaut', () => {
+    const z = zoneDeDemande('Signalétique au sol : 2 flèches directionnelles + minimum 10 pictogrammes piétons', 1);
+    expect(z).toMatchObject({ couleur: 'blanc', couleurParDefaut: true });
+  });
+  it('une couleur écrite fait foi', () => {
+    expect(zoneDeDemande('2 flèches jaunes', 2)).toMatchObject({ couleur: 'jaune' });
+    expect(zoneDeDemande('2 flèches jaunes', 2)?.couleurParDefaut).toBeUndefined();
+  });
+  it('un passage piéton ou des hachures ne passent pas en blanc', () => {
+    expect(zoneDeDemande('Zonage de sécurité piéton (hachures jaune/noir) : 26 m²', 26, 'm²')?.couleurParDefaut).toBeUndefined();
+    expect(zoneDeDemande('Passage piéton 4 m x 3 m', 1)?.couleur).toBeUndefined();
+  });
+});

@@ -1054,6 +1054,8 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
    * Clé : « <indice de ligne>:<fleche|pieton> ». Absente : 1 m par défaut.
    */
   const [tailleSignaletique, setTailleSignaletique] = useState<Record<string, number>>({});
+  /** Teinte choisie pour une zone de flèches / pictogrammes (blanc par défaut). */
+  const [couleurZone, setCouleurZone] = useState<Record<number, string>>({});
   const taillesDeLigne = useCallback((i: number): Partial<Record<GenreSignaletique, number>> => ({
     fleche: tailleSignaletique[`${i}:fleche`], pieton: tailleSignaletique[`${i}:pieton`],
   }), [tailleSignaletique]);
@@ -1831,7 +1833,7 @@ const [contratOdoo, setContratOdoo] = useState<
     setChoixProduit({}); setChoixOdoo({}); setChoixOdooPlus({}); setRefusOdoo(new Set()); setDcClientId(''); setDcExclues({}); setDcPrix({}); setDcDocClasse(false);
     odooDOfficeRef.current = new Set();
     setQuantiteManuelle({}); setPrixManuel({});
-    setVarianteSysteme({}); setSurfaceSysteme({}); setLargeurBande({}); setTailleSignaletique({}); setOptionsSysteme({}); setVarianteDocument('');
+    setVarianteSysteme({}); setSurfaceSysteme({}); setLargeurBande({}); setTailleSignaletique({}); setCouleurZone({}); setOptionsSysteme({}); setVarianteDocument('');
     setSystemeDocumentManuel(''); setModeHachure({}); setTailleMelange({}); setComposantsRetires({}); setAuKilo({}); setKitsZone({}); setKitsAuChoix({}); setRalTeinte({});
     setSystemeManuel({}); setNoteSysteme({});
     setLibelleManuel({}); setRetraitLigne({});
@@ -3069,12 +3071,12 @@ const [contratOdoo, setContratOdoo] = useState<
         libelle: libelleManuel[i] || l?.description || l?.reference || `zone ${i + 1}`,
         surfaceM2: surfaceSysteme[i] ?? z.surfaceM2,
         bande: z.bande,
-        couleur: z.couleur,
+        couleur: couleurZone[i] ?? z.couleur,
       };
       /* Hachures jaune/noir : deux teintes, posées au choix (`zonesDeHachure`). */
       return z.hachure ? zonesDeHachure(zone, z.hachure, modeHachure[i] ?? 'superpose') : [zone];
     });
-  }, [systemeDocument, result, libelleManuel, surfaceSysteme, modeHachure]);
+  }, [systemeDocument, result, libelleManuel, surfaceSysteme, modeHachure, couleurZone]);
 
   /**
    * Lignes qui nomment un système que la base ne connaît pas.
@@ -3246,7 +3248,10 @@ const [contratOdoo, setContratOdoo] = useState<
       const k = couleurs.indexOf(couleur);
       if (k >= 0 && rals.length === couleurs.length) return rals[k];
     }
-    return ralDeCouleur(couleur, devis, id => produitParId(produits, id))?.ral;
+    return ralDeCouleur(couleur, devis, id => produitParId(produits, id))?.ral
+      /* Blanc = RAL 9010 (règle du 29/11, `peintureTeintee.ts`) quand aucun
+         devis réalisé ne le dit : flèches et pictogrammes sont blancs. */
+      ?? (couleur === 'blanc' ? '9010' : undefined);
   }, [ralTeinte, devis, produits]);
 
   /** Une bande (≤ 0,15 m) se prépare en petits mélanges, tracé écrit ou largeur saisie. */
@@ -3306,7 +3311,9 @@ const [contratOdoo, setContratOdoo] = useState<
     const sys: Systeme = plusPetit ? { ...fiche, surfaceKitM2: taille } : fiche;
     /* Chaque pigment porte sa couleur : celle de son rôle (« pigment jaune »),
        sinon celle que la ligne nomme — c'est elle qui choisit le RAL. */
-    const couleurLigne = result?.lignes?.[i] ? couleurDansTexte(texteDemande(result.lignes[i], i)) : undefined;
+    const couleurLigne = (result?.lignes?.[i] ? couleurDansTexte(texteDemande(result.lignes[i], i)) : undefined)
+      /* Flèches et pictogrammes sans couleur écrite : blanc (règle du 03/12). */
+      ?? (signaletiqueDeLigne(i, quantite) ? 'blanc' : undefined);
     const finir = (lignes: LigneSysteme[]) => (plusPetit ? sachetsParMelange(lignes, taille, produits) : lignes)
       .filter(ls => !composantsRetires[`${i}:${ls.composant.id}`])
       .map(ls => (ls.couleur || !estPigment(ls.composant) ? ls
@@ -3344,7 +3351,7 @@ const [contratOdoo, setContratOdoo] = useState<
       poidsParProduit,
       ...(parTeinte ? { nombreKits: parTeinte[0].kits } : {}),
     }));
-  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, enKits, hachureDeLigne, modeHachure, tailleMelange, result, texteDemande, kitsParTeinte, composantsRetires]);
+  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, enKits, hachureDeLigne, modeHachure, tailleMelange, result, texteDemande, kitsParTeinte, composantsRetires, signaletiqueDeLigne]);
 
   /** La taille de mélange retenue pour une ligne, en m² : la sienne, sinon celle de la fiche. */
   const tailleMelangeDe = useCallback((i: number): number | undefined => {
@@ -8271,6 +8278,28 @@ const [contratOdoo, setContratOdoo] = useState<
                                     {zone.signaletique && surfaceSysteme[i] == null && (
                                       <ChampsSignaletique elements={zone.signaletique}
                                         onChange={(g, t) => setTailleSignaletique(pr => ({ ...pr, [`${i}:${g}`]: t }))} />
+                                    )}
+                                    {/* Flèches et pictogrammes : blanc sans couleur
+                                        écrite, teinte au choix — elle fait le pigment. */}
+                                    {!zone.hachure && (zone.signaletique || zone.couleurParDefaut) && (
+                                      <span className="flex items-center gap-1">
+                                        <span className="text-muted-foreground">en</span>
+                                        <Select
+                                          value={couleurZone[i] ?? zone.couleur ?? 'blanc'}
+                                          onValueChange={v => setCouleurZone(pr => ({ ...pr, [i]: v }))}
+                                        >
+                                          <SelectTrigger className={`h-7 w-auto min-w-[6.5rem] text-[11px] ${couleurZone[i] == null && zone.couleurParDefaut ? 'border-warning' : ''}`}>
+                                            <SelectValue />
+                                          </SelectTrigger>
+                                          <SelectContent>
+                                            {['blanc', 'jaune', 'noir', 'bleu', 'rouge', 'vert', 'gris', 'orange'].map(c => (
+                                              <SelectItem key={c} value={c} className="text-xs">
+                                                {c}{c === 'blanc' && zone.couleurParDefaut ? ' (défaut)' : ''}
+                                              </SelectItem>
+                                            ))}
+                                          </SelectContent>
+                                        </Select>
+                                      </span>
                                     )}
                                     {/* HACHURES À DEUX TEINTES : deux poses au choix. */}
                                     {zone.hachure && (() => {

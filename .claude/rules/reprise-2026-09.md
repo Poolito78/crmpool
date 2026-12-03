@@ -718,6 +718,11 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   `recollerSignaletique` (`analyseDocument.ts`, demandes de devis) relit le
   texte source et refond ces lignes en une, au texte entier, que
   `signaletiqueDansTexte` compte.
+- **Flèches et pictogrammes en BLANC par défaut** (règle du 03/12,
+  `couleurDeSignaletique`, `ZoneDemande.couleurParDefaut`) : sans couleur
+  écrite, la zone prend le blanc — donc le pigment blanc au chiffrage du
+  système, RAL 9010 à défaut de devis réalisé (`ralDeTeinte`). Teinte au
+  choix sur la zone (`couleurZone`). Ni un passage piéton ni des hachures.
 - **× sur chaque composant d'une ligne système** (`composantsRetires`) : la
   ligne sort de l'écran, du total et du devis ; « Retirés : … » la rétablit
   d'un clic (outillage de la fiche, etc.).

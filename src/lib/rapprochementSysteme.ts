@@ -400,7 +400,21 @@ export interface ZoneDemande {
   hachure?: [string, string];
   /** Flèches et piétons comptés sans cote, à la taille par défaut ou choisie. */
   signaletique?: ElementSignaletique[];
+  /** La couleur n'est pas écrite : flèches et piétons se peignent en blanc. */
+  couleurParDefaut?: boolean;
 }
+
+/**
+ * FLÈCHES ET PICTOGRAMMES SE PEIGNENT EN BLANC (règle du 03/12) : sans
+ * couleur écrite, la zone prend le blanc (pas un passage piéton : c'est une
+ * bande, pas un pictogramme) — c'est lui qui appelle le pigment au
+ * chiffrage du système — et l'écran dit que c'est un défaut, modifiable.
+ */
+const couleurDeSignaletique = (t: string): { couleur?: string; couleurParDefaut?: boolean } => {
+  const ecrite = couleurDansTexte(t);
+  if (ecrite) return { couleur: ecrite };
+  return /\b(?:fleches?|pictogrammes?|pictos?|logos?)\b/.test(t) ? { couleur: 'blanc', couleurParDefaut: true } : {};
+};
 
 /**
  * La zone que décrit une ligne quand le système est nommé ailleurs — « Merci
@@ -436,19 +450,19 @@ export function zoneDeDemande(
   if (!/^m\s*(2|²)$/i.test(String(unite ?? '').trim())) {
     const s = signaletiqueDansTexte(t, quantite, tailles);
     if (s) {
-      const couleur = couleurDansTexte(t);
       return {
         surfaceM2: s.surfaceM2, bande: false, calcul: s.calcul, maximum: false,
-        signaletique: s.elements, ...(couleur ? { couleur } : {}),
+        signaletique: s.elements, ...couleurDeSignaletique(t),
       };
     }
   }
   const q = quantite && quantite > 0 ? quantite : 1;
-  const couleur = couleurDansTexte(t);
   const hachure = hachureDansTexte(t);
+  /* Une flèche ou un piéton sans couleur écrite : blanc. Pas une hachure. */
+  const teinte = hachure ? (couleurDansTexte(t) ? { couleur: couleurDansTexte(t) } : {}) : couleurDeSignaletique(t);
   const fin = (surface: number, bande: boolean, calcul: string, maximum: boolean): ZoneDemande => ({
     surfaceM2: Math.round(surface * 1000) / 1000, bande, calcul, maximum,
-    ...(couleur ? { couleur } : {}),
+    ...teinte,
     ...(hachure ? { hachure } : {}),
   });
 
