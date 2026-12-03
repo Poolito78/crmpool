@@ -86,7 +86,7 @@ import { prixAppris, useMemoirePrix } from '@/lib/memoirePrix';
 import { useMemoireArticles, produitDeMemoire, retenirArticle, oublierDemande, souvenirDe, estDemandeRetiree, IGNORER_DEMANDE, type MemoireArticle } from '@/lib/memoireArticles';
 import ComparaisonDevisRealise from '@/components/ComparaisonDevisRealise';
 import {
-  useSystemes, declinerSysteme, kitsPour, chiffrerZones, libelleUnite, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure, taillesDeMelange, sachetsParMelange, estPigment,
+  useSystemes, declinerSysteme, kitsPour, chiffrerZones, libelleUnite, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure, taillesDeMelange, sachetsParMelange, estPigment, kitsParDefautHachure,
   type ModeHachure,
   type Systeme, type LigneSysteme, type ZoneSysteme, type LigneChiffreeSysteme,
 } from '@/lib/systemes';
@@ -1027,6 +1027,14 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
   const [tailleMelange, setTailleMelange] = useState<Record<number, number>>({});
   /** Chiffrage au kilo (grand mélange) choisi au lieu des kits, par ligne. */
   const [auKilo, setAuKilo] = useState<Record<number, boolean>>({});
+  /**
+   * NOMBRE DE KITS PAR TEINTE (03/12) : la surface de chaque teinte en kits
+   * égaux. Par défaut sur des hachures (`kitsParDefautHachure`), au choix
+   * ailleurs (`kitsAuChoix`). Clé : « <indice>:<zone> » (zone `h`, `h:2`, ou
+   * vide pour une ligne d'une seule teinte).
+   */
+  const [kitsZone, setKitsZone] = useState<Record<string, number>>({});
+  const [kitsAuChoix, setKitsAuChoix] = useState<Record<number, boolean>>({});
   /** RAL d'un pigment saisi à l'écran. Clé : « <rang ou doc>:<couleur> ». Vide = à préciser. */
   const [ralTeinte, setRalTeinte] = useState<Record<string, string>>({});
   /** Composants facultatifs cochés. Clé : « <indice>:<id du composant> ». */
@@ -1784,7 +1792,7 @@ const [contratOdoo, setContratOdoo] = useState<
     odooDOfficeRef.current = new Set();
     setQuantiteManuelle({}); setPrixManuel({});
     setVarianteSysteme({}); setSurfaceSysteme({}); setLargeurBande({}); setTailleSignaletique({}); setOptionsSysteme({}); setVarianteDocument('');
-    setSystemeDocumentManuel(''); setModeHachure({}); setTailleMelange({}); setAuKilo({}); setRalTeinte({});
+    setSystemeDocumentManuel(''); setModeHachure({}); setTailleMelange({}); setAuKilo({}); setKitsZone({}); setKitsAuChoix({}); setRalTeinte({});
     setSystemeManuel({}); setNoteSysteme({});
     setLibelleManuel({}); setRetraitLigne({});
     /* Les options d'ensemble sont indexées sur le RANG de la ligne : gardées
@@ -3213,6 +3221,30 @@ const [contratOdoo, setContratOdoo] = useState<
   [estBandeEtroite, auKilo]);
 
   /**
+   * LES KITS DE CHAQUE TEINTE (03/12), quand le nombre de kits fait le
+   * chiffrage : d'office sur des hachures (26 m² de jaune + 13 m² de noir →
+   * 2 + 1 kits de 13 m²), sur demande ailleurs. Rien quand une taille de
+   * mélange ou le kilo a été choisi.
+   */
+  const kitsParTeinte = useCallback((i: number, quantite?: number | null) => {
+    const fiche = systemeDeLigne(i);
+    if (!fiche?.surfaceKitM2 || tailleMelange[i] != null || !enKits(i, quantite)) return undefined;
+    const hachure = hachureDeLigne(i);
+    if (!hachure && !kitsAuChoix[i]) return undefined;
+    const surface = surfaceDeLigne(i, quantite);
+    if (!(surface > 0)) return undefined;
+    const zones = hachure
+      ? zonesDeHachure({ id: 'h', libelle: '', surfaceM2: surface, bande: false }, hachure, modeHachure[i] ?? 'superpose')
+      : [{ id: '', libelle: '', surfaceM2: surface, bande: false, couleur: undefined as string | undefined }];
+    const defaut = hachure ? kitsParDefautHachure(fiche, zones)
+      : { '': Math.max(1, Math.ceil(surface / fiche.surfaceKitM2 - 1e-9)) };
+    return zones.map(z => {
+      const kits = kitsZone[`${i}:${z.id}`] ?? defaut[z.id] ?? 1;
+      return { id: z.id, couleur: z.couleur, surfaceM2: z.surfaceM2, kits, surfaceKitM2: z.surfaceM2 / kits };
+    });
+  }, [systemeDeLigne, tailleMelange, enKits, hachureDeLigne, kitsAuChoix, surfaceDeLigne, modeHachure, kitsZone]);
+
+  /**
    * Le système d'une ligne, décliné sur sa surface.
    *
    * Le poids du contenant vient de l'article du catalogue : c'est lui qui
@@ -3250,9 +3282,12 @@ const [contratOdoo, setContratOdoo] = useState<
     /* HACHURES JAUNE/NOIR sur la ligne : deux teintes, posées au choix — la
        1re partout et la 2de par-dessus sur la moitié, ou moitié chacune. */
     const hachure = hachureDeLigne(i);
+    /* Le nombre de kits choisi teinte par teinte, s'il fait le chiffrage. */
+    const parTeinte = kitsParTeinte(i, quantite);
     if (hachure) {
       return finir(lignesDeHachure(sys, surfaceDeLigne(i, quantite), hachure, modeHachure[i] ?? 'superpose', {
         conditionnelsRetenus: retenus, poidsParProduit, bande: enKits(i, quantite),
+        ...(parTeinte ? { kitsParZone: Object.fromEntries(parTeinte.map(z => [z.id, z.kits])) } : {}),
       }));
     }
     const specifique = sys.composants.find(c => retenus.has(c.id) && teinteDuComposant(c));
@@ -3262,8 +3297,9 @@ const [contratOdoo, setContratOdoo] = useState<
          longueur : un mélange de 20 kg prend avant d'être posé. */
       bande: enKits(i, quantite),
       poidsParProduit,
+      ...(parTeinte ? { nombreKits: parTeinte[0].kits } : {}),
     }));
-  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, enKits, hachureDeLigne, modeHachure, tailleMelange, result, texteDemande]);
+  }, [systemeDeLigne, surfaceDeLigne, optionRetenue, produits, enKits, hachureDeLigne, modeHachure, tailleMelange, result, texteDemande, kitsParTeinte]);
 
   /** La taille de mélange retenue pour une ligne, en m² : la sienne, sinon celle de la fiche. */
   const tailleMelangeDe = useCallback((i: number): number | undefined => {
@@ -5783,7 +5819,11 @@ const [contratOdoo, setContratOdoo] = useState<
       const largeur = surfaceSysteme[i] == null
         ? bandeDeLigne(i, l.quantite)?.largeurM ?? systemesDetectes.get(i)?.trace?.largeurM : undefined;
       /* Combien de kits, et ce que chacun réalise : des ml sur une bande, des m² sinon. */
-      const parMelange = !kits || !taille ? ''
+      const parTeinte = kitsParTeinte(i, l.quantite);
+      const frK = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
+      const parMelange = parTeinte
+        ? ` · ${parTeinte.map(z => `${z.couleur ? `${z.couleur} ` : ''}${z.kits} kit${z.kits > 1 ? 's' : ''} de ${frK(z.surfaceKitM2)} m²`).join(' + ')}`
+        : !kits || !taille ? ''
         : largeur
           ? ` · ${kits} mélange${kits > 1 ? 's' : ''} de ${String(Math.round(taille / largeur * 10) / 10).replace('.', ',')} ml`
           : ` · ${kits} kit${kits > 1 ? 's' : ''} de ${String(taille).replace('.', ',')} m²`;
@@ -8490,12 +8530,23 @@ const [contratOdoo, setContratOdoo] = useState<
                                             if (!kits && !(kiloPossible && auKilo[i])) return null;
                                             /* DES KITS PLUS PETITS : 2, 1 ou 0,5 m², un sachet
                                                SNLC dosé par kit ; ou le grand mélange au kilo. */
+                                            /* LE NOMBRE DE KITS PAR TEINTE (03/12) : d'office sur des
+                                               hachures, au choix ailleurs. */
+                                            const parTeinte = kitsParTeinte(i, l.quantite);
+                                            const effacer = <T,>(set: React.Dispatch<React.SetStateAction<Record<number, T>>>) =>
+                                              set(pr => { const n = { ...pr }; delete n[i]; return n; });
                                             const choix = (
                                               <Select
-                                                value={kiloPossible && auKilo[i] ? 'kilo' : String(taille)}
+                                                value={kiloPossible && auKilo[i] ? 'kilo' : parTeinte ? 'nombre' : String(taille)}
                                                 onValueChange={v => {
                                                   if (v === 'kilo') { setAuKilo(pr => ({ ...pr, [i]: true })); return; }
-                                                  setAuKilo(pr => { const n = { ...pr }; delete n[i]; return n; });
+                                                  effacer(setAuKilo);
+                                                  if (v === 'nombre') {
+                                                    effacer(setTailleMelange);
+                                                    setKitsAuChoix(pr => ({ ...pr, [i]: true }));
+                                                    return;
+                                                  }
+                                                  setKitsAuChoix(pr => ({ ...pr, [i]: false }));
                                                   setTailleMelange(pr => ({ ...pr, [i]: Number(v) }));
                                                 }}
                                               >
@@ -8503,6 +8554,9 @@ const [contratOdoo, setContratOdoo] = useState<
                                                   <SelectValue />
                                                 </SelectTrigger>
                                                 <SelectContent>
+                                                  <SelectItem value="nombre" className="text-xs">
+                                                    nombre de kits {hachureDeLigne(i) ? 'par teinte' : 'au choix'}
+                                                  </SelectItem>
                                                   {tailles.map(t => (
                                                     <SelectItem key={t} value={String(t)} className="text-xs">
                                                       {String(t).replace('.', ',')} m² à réaliser par kit{ml(t)}{t === sys.surfaceKitM2 ? ' (fiche)' : ''}
@@ -8516,6 +8570,27 @@ const [contratOdoo, setContratOdoo] = useState<
                                             );
                                             if (!kits) {
                                               return <span className="flex flex-wrap items-center gap-1 text-primary">Chiffré {choix}</span>;
+                                            }
+                                            if (parTeinte) {
+                                              const fr3 = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
+                                              return (
+                                                <span className="flex flex-wrap items-center gap-1 text-primary">
+                                                  {kits} kit{kits > 1 ? 's' : ''} ·
+                                                  {choix}
+                                                  {parTeinte.map(z => (
+                                                    <span key={z.id} className="flex items-center gap-1 rounded bg-primary/10 px-1">
+                                                      {z.couleur ?? 'kits'} {z.couleur ? `(${fr3(z.surfaceM2)} m²)` : ''} :
+                                                      <InputNombre
+                                                        decimales={0} value={z.kits}
+                                                        onChange={v => setKitsZone(pr => ({ ...pr, [`${i}:${z.id}`]: Math.max(1, Math.round(v)) }))}
+                                                        className="h-6 w-12 text-xs"
+                                                      />
+                                                      kit{z.kits > 1 ? 's' : ''} de <strong>{fr3(z.surfaceKitM2)} m²</strong>
+                                                      {largeur ? <span>({fr3(z.surfaceKitM2 / largeur)} ml)</span> : null}
+                                                    </span>
+                                                  ))}
+                                                </span>
+                                              );
                                             }
                                             return (
                                               <span className="flex flex-wrap items-center gap-1 text-primary">
@@ -8684,8 +8759,12 @@ const [contratOdoo, setContratOdoo] = useState<
                                                       className="h-6 w-14 shrink-0 text-[11px]"
                                                     />
                                                     <span className="w-16 shrink-0 text-muted-foreground">
+                                                      {/* Sans article, des sacs comptés à la fiche (ou à la dose du
+                                                          kit) restent des sacs : « 2 » n'est pas 2 kg. */}
                                                       {ls.composant.unite === 'm2' ? 'm²'
-                                                        : p?.poids ? `× ${p.poids} kg` : 'kg'}
+                                                        : p?.poids ? `× ${p.poids} kg`
+                                                        : ls.contenants && ls.composant.conditionnementKg && q === ls.contenants
+                                                          ? `sac × ${String(ls.composant.conditionnementKg).replace('.', ',')} kg` : 'kg'}
                                                     </span>
                                                     <span className="w-44 shrink-0 text-right">
                                                       {p

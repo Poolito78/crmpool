@@ -700,6 +700,14 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   100 m² de 319 Concrete = « 20 kits de 5 m² à réaliser par kit », repris dans
   l'en-tête du groupe au devis ; « au kilo (grand mélange) » reste au choix
   au-delà du plafond `kit_surface_max_m2`. Ligne système seulement.
+- **Kits par teinte sur des hachures** (03/12, `kitsParDefautHachure`,
+  `ZoneSysteme.nombreKits`, option `nombreKits` de `declinerSysteme`, états
+  `kitsZone` / `kitsAuChoix`) : 26 m² de jaune + 13 m² de noir par-dessus =
+  **2 kits jaunes + 1 kit noir de 13 m²** (un kit couvre la plus petite
+  surface, plafonné à `kit_surface_max_m2`), nombre modifiable teinte par
+  teinte ; « nombre de kits au choix » sur une ligne d'une teinte. La charge
+  sans article (SNL Concrete) part en **un sac à la dose du kit** (« SNL
+  Concrete (3,263 kg) », 3 sacs) ; résine et pigments gardent leur contenant.
 - **Flèches et piétons comptés sans cote** (03/12, `signaletiqueDansTexte`,
   état `tailleSignaletique`) : « 2 flèches + minimum 10 pictogrammes piétons »
   → flèche de **1 m** (0,06 m²), piéton de **1 000 mm** (0,129 m²) par

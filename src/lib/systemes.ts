@@ -222,6 +222,10 @@ export interface LigneSysteme {
   explication: string;
   /** Nombre de petits mélanges, quand le composant se prépare en kits. */
   kits?: number;
+  /** La surface d'un kit, en m² — celle de la fiche, ou zone ÷ nombre de kits choisi. */
+  surfaceKitM2?: number;
+  /** Sac préparé à la dose d'un kit (charge sans article au bon poids) : kg par sac. */
+  sacParKitKg?: number;
   /** La teinte d'un pigment de hachure (`lignesDeHachure`) : un par teinte. */
   couleur?: string;
 }
@@ -238,10 +242,15 @@ export function lignesDeHachure(
   surfaceM2: number,
   teintes: [string, string],
   mode: ModeHachure,
-  options: Parameters<typeof chiffrerZones>[2] & { bande?: boolean } = {},
+  options: Parameters<typeof chiffrerZones>[2] & {
+    bande?: boolean;
+    /** Nombre de kits choisi par teinte, par identifiant de zone (`h`, `h:2`). */
+    kitsParZone?: Record<string, number | undefined>;
+  } = {},
 ): LigneSysteme[] {
-  const { bande, ...reste } = options;
-  const zones = zonesDeHachure({ id: 'h', libelle: 'Hachures', surfaceM2, bande: !!bande }, teintes, mode);
+  const { bande, kitsParZone, ...reste } = options;
+  const zones = zonesDeHachure({ id: 'h', libelle: 'Hachures', surfaceM2, bande: !!bande }, teintes, mode)
+    .map(z => (kitsParZone?.[z.id] ? { ...z, nombreKits: kitsParZone[z.id] } : z));
   return chiffrerZones(systeme, zones, reste).map(l => ({
     composant: l.zone ? { ...l.composant, id: l.cle } : l.composant,
     quantiteKg: l.quantiteKg,
@@ -250,6 +259,27 @@ export function lignesDeHachure(
     ...(l.kits ? { kits: l.kits } : {}),
     ...(l.zone?.couleur ? { couleur: l.zone.couleur } : {}),
   }));
+}
+
+/**
+ * LES KITS D'UNE HACHURE, PAR TEINTE (03/12) : 26 m² de jaune et 13 m² de
+ * noir par-dessus se préparent en 2 kits de jaune et 1 kit de noir, chaque
+ * kit de 13 m² (319 pesé ≈ 6,5 kg + un sac de SNL Concrete ≈ 3,3 kg) — et non
+ * en kits de 5 m² de la fiche, qui en faisaient neuf. Par défaut, un kit
+ * couvre la plus petite des deux surfaces, sans dépasser le plafond des petits
+ * mélanges de la fiche ; le nombre se change à l'écran, teinte par teinte.
+ */
+export function kitsParDefautHachure(
+  systeme: Pick<Systeme, 'surfaceKitM2' | 'kitSurfaceMaxM2'>,
+  zones: Pick<ZoneSysteme, 'id' | 'surfaceM2'>[],
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!systeme.surfaceKitM2 || zones.length < 2) return out;
+  const plusPetite = Math.min(...zones.map(z => z.surfaceM2).filter(s => s > 0));
+  if (!(plusPetite > 0) || !Number.isFinite(plusPetite)) return out;
+  const kit = Math.min(plusPetite, systeme.kitSurfaceMaxM2 ?? plusPetite);
+  for (const z of zones) if (z.surfaceM2 > 0) out[z.id] = Math.max(1, Math.ceil(z.surfaceM2 / kit - 1e-9));
+  return out;
 }
 
 /* ── Des mélanges plus petits ─────────────────────────────────────────────── */
@@ -360,12 +390,19 @@ export function declinerSysteme(
     conditionnelsRetenus?: Set<string>;
     /** La demande est une bande (0,10 m, 0,12 m…) : petits mélanges d'office. */
     bande?: boolean;
+    /**
+     * Nombre de kits CHOISI (03/12) : la surface se partage en autant de kits
+     * égaux — 26 m² en 2 kits de 13 m² —, au lieu des kits de la fiche.
+     */
+    nombreKits?: number;
   } = {},
 ): LigneSysteme[] {
-  const { temperatureSupport, poidsParProduit, conditionnelsRetenus, bande } = options;
+  const { temperatureSupport, poidsParProduit, conditionnelsRetenus, bande, nombreKits } = options;
   if (!(surfaceM2 > 0)) return [];
-  const kits = kitsPour(systeme, surfaceM2, bande);
-  const surfaceKit = systeme.surfaceKitM2 ?? 0;
+  const choisis = !!systeme.surfaceKitM2 && !!nombreKits && nombreKits > 0 ? Math.round(nombreKits) : undefined;
+  const kits = choisis ?? kitsPour(systeme, surfaceM2, bande);
+  const surfaceKit = choisis ? surfaceM2 / choisis : systeme.surfaceKitM2 ?? 0;
+  const fr = (n: number) => String(Math.round(n * 1000) / 1000).replace('.', ',');
 
   const retenus = systeme.composants.filter(
     c => (c.obligatoire || conditionnelsRetenus?.has(c.id)) && composantDansTranche(c, surfaceM2),
@@ -406,7 +443,8 @@ export function declinerSysteme(
       /* Le petit mélange se prépare entier : 20 kits de 5 m² pour 96,5 m². */
       kitsComposant = kits;
       kg = c.consommation * surfaceKit * kits;
-      explication = `${kits} kit${kits > 1 ? 's' : ''} de ${surfaceKit} m² × ${c.consommation} kg/m²`;
+      explication = `${kits} kit${kits > 1 ? 's' : ''} de ${fr(surfaceKit)} m² × ${c.consommation} kg/m²`
+        + (choisis ? ` — ${fr(c.consommation * surfaceKit)} kg par kit` : '');
     } else if (c.consommation != null) {
       kg = c.consommation * surfaceM2;
       explication = `${c.consommation} kg/m² × ${surfaceM2} m²`;
@@ -439,17 +477,39 @@ export function declinerSysteme(
     /* L'article du catalogue dit le contenant ; à défaut, la fiche. Un
        composant vendu au m² n'a pas de contenant : la surface est la
        quantité. */
-    const poids = c.unite === 'm2' ? undefined
-      : poidsParProduit?.(c.produitId) ?? c.conditionnementKg;
+    const article = c.unite === 'm2' ? undefined : poidsParProduit?.(c.produitId);
+    /* UN SAC PAR KIT, PRÉPARÉ À SA DOSE : la charge sans article au catalogue
+       (SNL Concrete) ne se compte pas en sacs de 1,255 kg quand le kit fait
+       13 m² — on prépare un sac de 3,26 kg par kit. Un article qui a son
+       contenant (seau de 319, sachet de pigment) garde le sien. */
+    if (choisis && kitsComposant && c.auKit && !article && /\bcharge\b/i.test(c.role) && c.consommation != null && kg > 0) {
+      const dose = Math.round(c.consommation * surfaceKit * 1000) / 1000;
+      return {
+        composant: { ...c, conditionnementKg: dose, libelle: libelleAuPoids(c.libelle, dose) },
+        quantiteKg: Math.round(kg * 1000) / 1000,
+        contenants: kitsComposant,
+        explication: `${explication} — 1 sac de ${fr(dose)} kg par kit, à préparer`,
+        kits: kitsComposant, surfaceKitM2: surfaceKit, sacParKitKg: dose,
+      };
+    }
+    const poids = c.unite === 'm2' ? undefined : article ?? c.conditionnementKg;
     return {
       composant: c,
       quantiteKg: Math.round(kg * 1000) / 1000,
       contenants: c.unite === 'm2' ? m2Commandes(kg)
         : kg > 0 && poids ? Math.ceil(kg / poids - 1e-9) : undefined,
       explication: c.unite === 'm2' ? explicationM2(kg, explication) : explication,
-      ...(kitsComposant ? { kits: kitsComposant } : {}),
+      ...(kitsComposant ? { kits: kitsComposant, surfaceKitM2: surfaceKit } : {}),
     };
   });
+}
+
+/** « SNL Concrete (1,255 kg) » → « SNL Concrete (3,26 kg) » ; sans poids écrit, il s'ajoute. */
+function libelleAuPoids(libelle: string, kg: number): string {
+  const p = `${String(Math.round(kg * 1000) / 1000).replace('.', ',')} kg`;
+  return /\(\s*\d+(?:[.,]\d+)?\s*kg\s*\)/i.test(libelle)
+    ? libelle.replace(/\(\s*\d+(?:[.,]\d+)?\s*kg\s*\)/i, `(${p})`)
+    : `${libelle} (${p})`;
 }
 
 /**
@@ -486,6 +546,8 @@ export interface ZoneSysteme {
    * jaune) : le support est déjà préparé, ni primaire ni saupoudrage.
    */
   surCouche?: boolean;
+  /** Nombre de kits choisi pour cette zone : sa surface en kits égaux (`declinerSysteme`). */
+  nombreKits?: number;
 }
 
 /**
@@ -633,6 +695,8 @@ export function chiffrerZones(
   };
 
   const cumul = new Map<string, LigneChiffreeSysteme>();
+  /** Les kits de chaque zone, par composant commun : nombre, surface d'un kit, sac sur mesure. */
+  const lots = new Map<string, { kits: number; surface: number; sac?: number }[]>();
   const pigments: LigneChiffreeSysteme[] = [];
 
   for (const z of utiles) {
@@ -645,7 +709,7 @@ export function chiffrerZones(
       .filter(c => !z.surCouche || !PREPARE_LE_SUPPORT.test(c.role));
 
     const declinees = declinerSysteme({ ...systeme, composants }, z.surfaceM2, {
-      ...options, conditionnelsRetenus: retenus, bande: z.bande,
+      ...options, conditionnelsRetenus: retenus, bande: z.bande, nombreKits: z.nombreKits,
     });
 
     for (const ls of declinees) {
@@ -659,39 +723,54 @@ export function chiffrerZones(
         });
         continue;
       }
+      const lot = ls.kits ? [{ kits: ls.kits, surface: ls.surfaceKitM2 ?? systeme.surfaceKitM2 ?? 0, sac: ls.sacParKitKg }] : [];
       const prec = cumul.get(c.id);
       if (prec) {
         prec.quantiteKg += ls.quantiteKg;
         prec.kits = (prec.kits ?? 0) + (ls.kits ?? 0) || undefined;
+        lots.get(c.id)!.push(...lot);
       } else {
         cumul.set(c.id, {
           cle: c.id, composant: c, libelle: c.libelle,
           quantiteKg: ls.quantiteKg, kits: ls.kits, explication: '',
         });
+        lots.set(c.id, lot);
       }
     }
   }
 
+  const fr = (n: number) => String(Math.round(n * 1000) / 1000).replace('.', ',');
   const communs = [...cumul.values()].map(l => {
     const kg = Math.round(l.quantiteKg * 1000) / 1000;
     const c = l.composant;
+    const sesLots = lots.get(c.id) ?? [];
+    /* Les kits de chaque zone, tels quels : « 2 kits de 13 m² + 1 kit de 13 m² ». */
+    const detailKits = sesLots.map(k => `${k.kits} kit${k.kits > 1 ? 's' : ''} de ${fr(k.surface)} m²`).join(' + ');
+    /* Des sacs préparés à la dose d'un kit : un par kit, quelle que soit la dose. */
+    const sacs = sesLots.length > 0 && sesLots.every(k => k.sac) ? sesLots.reduce((s, k) => s + k.kits, 0) : undefined;
     const poids = c.unite === 'm2' ? undefined
       : poidsParProduit?.(c.produitId) ?? c.conditionnementKg;
-    const contenants = c.unite === 'm2' ? m2Commandes(kg)
-      : kg > 0 && poids ? Math.ceil(kg / poids - 1e-9) : undefined;
+    const contenants = sacs ?? (c.unite === 'm2' ? m2Commandes(kg)
+      : kg > 0 && poids ? Math.ceil(kg / poids - 1e-9) : undefined);
+    const doses = [...new Set(sesLots.map(k => k.sac).filter((s): s is number => !!s))];
     const explication = kg <= 0
       ? 'aucun dosage calculable dans la fiche'
       : c.unite === 'm2'
         ? explicationM2(kg, `${kg} m²`)
         : l.kits
-        ? `${l.kits} kits de ${systeme.surfaceKitM2} m² × ${c.consommation} kg/m² = ${kg} kg`
+        ? `${detailKits} × ${c.consommation} kg/m² = ${kg} kg`
+          + (sacs ? ` — 1 sac de ${doses.map(fr).join(' / ')} kg par kit, à préparer` : '')
         /* La surface que CE composant couvre : le primaire ne passe pas sous
            le noir d'une hachure posé par-dessus — 588 kg à 0,5 font 1 176 m²,
            pas les 1 189 m² peints. */
         : c.consommation
           ? `${c.consommation} kg/m² × ${Math.round(kg / c.consommation * 1000) / 1000} m² = ${kg} kg`
           : `${kg} kg`;
-    return { ...l, quantiteKg: kg, contenants, explication };
+    /* Deux doses de sac différentes : le libellé n'en annonce aucune. */
+    const composant = doses.length > 1
+      ? { ...c, libelle: c.libelle.replace(/\(\s*\d+(?:[.,]\d+)?\s*kg\s*\)/i, '(sac à la dose du kit)') }
+      : c;
+    return { ...l, composant, libelle: composant.libelle, quantiteKg: kg, contenants, explication };
   });
 
   /* L'ordre de la fiche, les pigments à la suite de leur composant. */

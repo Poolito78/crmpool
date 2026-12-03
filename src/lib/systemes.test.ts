@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { declinerSysteme, kitsPour, chiffrerZones, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure, taillesDeMelange, sachetsParMelange, liensFichesSystemes, systemeDuLien, estLienRecap, systemeEstObjet, type Systeme, type SystemeComposant } from './systemes';
+import { declinerSysteme, kitsPour, chiffrerZones, composantsPourTeinte, teinteDuComposant, zonesDeHachure, phasesDuSysteme, lignesDeHachure, kitsParDefautHachure, taillesDeMelange, sachetsParMelange, liensFichesSystemes, systemeDuLien, estLienRecap, systemeEstObjet, type Systeme, type SystemeComposant } from './systemes';
 
 function composant(p: Partial<SystemeComposant>): SystemeComposant {
   return {
@@ -440,6 +440,32 @@ describe('une ligne de hachures (02/12)', () => {
       ['Pigments standards', 'noir', 0.75, 3],
       ['Pigment jaune', 'jaune', 3, 6],
     ]);
+  });
+
+  /* Règle du 03/12 : 26 m² de jaune + 13 m² de noir = 2 kits jaunes + 1 kit
+     noir de 13 m² (319 ≈ 6,5 kg + un sac de SNL Concrete ≈ 3,3 kg par kit). */
+  it('kits par teinte : un kit couvre la moitié, sacs de charge à la dose du kit', () => {
+    const AVEC_SNL: Systeme = {
+      ...CONCRETE,
+      composants: [...CONCRETE.composants,
+        c({ ordre: 4, libelle: 'SNL Concrete (1,255 kg)', role: 'couche teintée - charge', consommation: 0.251, auKit: true, conditionnementKg: 1.255 })],
+    };
+    const zones = [{ id: 'h', surfaceM2: 26 }, { id: 'h:2', surfaceM2: 13 }];
+    const kits = kitsParDefautHachure(AVEC_SNL, zones);
+    expect(kits).toEqual({ h: 2, 'h:2': 1 });
+    const l = lignesDeHachure(AVEC_SNL, 26, ['jaune', 'noir'], 'superpose', { kitsParZone: kits });
+    const liant = l.find(x => x.composant.libelle === 'Liant')!;
+    expect([liant.quantiteKg, liant.kits]).toEqual([19.5, 3]);
+    expect(liant.explication).toContain('2 kits de 13 m² + 1 kit de 13 m²');
+    const snl = l.find(x => /SNL/.test(x.composant.libelle))!;
+    expect(snl.composant.libelle).toBe('SNL Concrete (3,263 kg)');
+    expect(snl.contenants).toBe(3);
+    expect(snl.explication).toContain('1 sac de 3,263 kg par kit');
+    expect(l.find(x => x.couleur === 'jaune')!.quantiteKg).toBe(2.6);
+    expect(l.find(x => x.couleur === 'noir')!.quantiteKg).toBe(0.65);
+    /* Le nombre se change : 4 kits de jaune font des kits de 6,5 m². */
+    const quatre = lignesDeHachure(AVEC_SNL, 26, ['jaune', 'noir'], 'superpose', { kitsParZone: { h: 4, 'h:2': 1 } });
+    expect(quatre.find(x => /SNL/.test(x.composant.libelle))!.contenants).toBe(5);
   });
 
   it('deux teintes sans pigment dédié : deux lignes de pigments standards, identifiants distincts', () => {
