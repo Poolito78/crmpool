@@ -1681,3 +1681,19 @@ Migrations : `20261201160000_snlr11_paliers.sql` (SNLR11 recalculé — l'ancien
 Mail rédigé prêt à envoyer (destinataire = personne chargée des nomenclatures Odoo) :
 formules SNLR (1,165 kg/kg résine) et SNLC (0,504 kg/kg résine), niveaux vrac (SNLR775 / SNLC1200)
 et sacs, prix QRM par sac, paliers 1 à 10. Hors Odoo : rien n'a été écrit dans Odoo.
+
+## Devis : « Qté chantier » lisible et basculée d'un geste (3 déc.)
+
+- **Contenants de la couche** (`contenantsCouche.ts`) : en « Qté chantier »,
+  la quantité d'une ligne est le besoin cumulé de l'article (184 sacs de
+  quartz sur le primaire, 0 sur la masse). Sous la quantité, en gris,
+  ce que la couche demande SEULE — « (23 × 25 kg) » — dans l'éditeur et
+  dans le PDF (`DevisPreview`, colonne quantité). Information seulement,
+  jamais comptée dans le total de la ligne.
+- **Bouton « Quantités » en tête du devis** (encart surface globale,
+  `basculerToutChantier`) : « Qté auto (par couche) » / « Qté chantier (tout
+  le devis) ». Bascule les lignes dont la quantité se calcule (article,
+  surface, conso) ; une quantité forcée à la main, un granulat ou une option
+  qui suit sa ligne, le catalyseur ne bougent pas. Le libellé dit
+  « (n/m en chantier) » quand le devis est mélangé.
+

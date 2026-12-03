@@ -1,4 +1,5 @@
 import { prochainNumero, prochainNumeroDevis } from '@/lib/numeroDevis';
+import { contenantsCouche, TITRE_CONTENANTS_COUCHE } from '@/lib/contenantsCouche';
 import { useSocietes } from '@/hooks/useSocietes';
 import { societeDuDocument } from '@/lib/societes';
 import SocieteDocumentDialog from '@/components/SocieteDocumentDialog';
@@ -2576,6 +2577,34 @@ export default function Devis() {
     });
   }
 
+  /**
+   * TOUT LE DEVIS EN « QTÉ CHANTIER », OU TOUT EN « QTÉ AUTO » (03/12) : le
+   * bouton en tête du devis bascule d'un geste les lignes dont la quantité se
+   * calcule (article, surface et conso). Une quantité forcée à la main, un
+   * granulat ou une option qui suit sa ligne, le catalyseur dosé à la
+   * température ne bougent pas.
+   */
+  const ligneQteBasculable = (l: LigneDevis): boolean => {
+    if (!l.produitId || l.type === 'groupe' || l.type === 'soustotal' || l.type === 'texte') return false;
+    if (l.qteMode === 'manuel' || l.granulatDe || l.optionDe) return false;
+    const p = produitParId(produits, l.produitId);
+    if (!p || estCatalyseur(p)) return false;
+    return surfaceL(l) > 0 && consoPourSurface(p, consoDeLigne(l, uniteL(l)), uniteL(l)) != null;
+  };
+
+  function basculerToutChantier(chantier: boolean) {
+    saveSnapshot();
+    const client = clients.find(c => c.id === clientId);
+    setLignes(prev => recalcChantier(prev.map(l => {
+      if (!ligneQteBasculable(l)) return l;
+      if (chantier) return l.qteMode === 'chantier' ? l : { ...l, qteMode: 'chantier' as const };
+      if (l.qteMode !== 'chantier') return l;
+      const p = produitParId(produits, l.produitId!)!;
+      const quantite = calcQuantiteSurface(p, surfaceL(l), consoDeLigne(l, uniteL(l)), l.unite, uniteL(l));
+      return { ...l, qteMode: 'surface' as const, quantite, prixUnitaireHT: prixConserve(l, getPrixLigne(p, quantite, l.variantesChoisies, client?.estRevendeur)) };
+    })));
+  }
+
   /** Somme des prixDiff des variantes choisies sur une ligne */
   function getVarianteDiff(produit: typeof produits[0], variantesChoisies?: Record<string, string>): number {
     if (!produit.variantes?.length || !variantesChoisies) return 0;
@@ -4729,6 +4758,30 @@ export default function Devis() {
                       <RotateCcw className="w-3 h-3 mr-1" /> Appliquer aux lignes
                     </Button>
                   )}
+                  {/* TOUT EN « QTÉ CHANTIER » OU TOUT EN « QTÉ AUTO », d'un geste (03/12). */}
+                  {(() => {
+                    const basculables = lignes.filter(ligneQteBasculable);
+                    if (!basculables.length) return null;
+                    const enChantier = basculables.filter(l => l.qteMode === 'chantier').length;
+                    const tout = enChantier === basculables.length;
+                    const rien = enChantier === 0;
+                    const classe = (actif: boolean) => `h-8 px-2.5 text-xs border ${actif ? 'bg-primary text-primary-foreground border-primary' : 'bg-background border-input hover:bg-muted'}`;
+                    return (
+                      <div>
+                        <Label className="text-xs">Quantités{!tout && !rien ? ` (${enChantier}/${basculables.length} en chantier)` : ''}</Label>
+                        <div className="flex">
+                          <button type="button" className={`${classe(rien)} rounded-l-md`} onClick={() => basculerToutChantier(false)}
+                            title="Toutes les lignes calculées à leur propre surface : chaque couche arrondie à son conditionnement">
+                            Qté auto (par couche)
+                          </button>
+                          <button type="button" className={`${classe(tout)} rounded-r-md -ml-px`} onClick={() => basculerToutChantier(true)}
+                            title="Toutes les lignes au besoin cumulé du chantier : un même article arrondi une seule fois, porté par sa première ligne. Les contenants de chaque couche restent affichés en gris, hors total.">
+                            Qté chantier (tout le devis)
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <div className="w-32">
                     <Label className="text-xs">% de réussite</Label>
                     <select value={probabiliteReussite} onChange={e => setProbabiliteReussite(Number(e.target.value))} className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm">
@@ -5439,7 +5492,7 @@ export default function Devis() {
                                   </div>
                                 ),
                                 poids: <Input value={prod?.poids ? `${prod.poids}` : '—'} readOnly className="h-8 text-sm bg-muted/50" />,
-                                qte: <Input data-voice="ligne-qte" data-ligne-id={l.id} type="number" value={l.quantite || ''} onFocus={e => e.target.select()} onChange={e => {
+                                qte: <div className="relative"><Input data-voice="ligne-qte" data-ligne-id={l.id} type="number" value={l.quantite || ''} onFocus={e => e.target.select()} onChange={e => {
                                   updateLigne(l.id, 'quantite', e.target.value === '' ? 0 : parseFloat(e.target.value));
                                   // Catalyseur forcé à la main : le calcul à la température ne le réécrit plus.
                                   if (estCata) updateLigne(l.id, 'catalyseManuelle', true);
@@ -5447,7 +5500,13 @@ export default function Devis() {
                                   if (l.granulatDe || l.optionDe) updateLigne(l.id, 'qteMode', 'manuel');
                                   // Saisie forcée sur une ligne chiffrée à la surface : on le retient, le besoin chantier des autres lignes en tient compte.
                                   if (hasAutoCalc) setLignes(prev => recalcChantier(prev.map(li => li.id === l.id ? { ...li, qteMode: 'manuel' as const } : li)));
-                                }} className="h-8 text-sm" title={hasAutoCalc ? 'Quantité modifiable : la forcer passe la ligne en « Qté manuel » ; cliquer sur le libellé la recalcule.' : undefined} />,
+                                }} className="h-8 text-sm" title={hasAutoCalc ? 'Quantité modifiable : la forcer passe la ligne en « Qté manuel » ; cliquer sur le libellé la recalcule.' : undefined} />
+                                  {/* En « Qté chantier » : les contenants de CETTE couche, pour la lecture — hors total. */}
+                                  {(() => {
+                                    const info = contenantsCouche(l, kgReel, couvertureLigne ?? prod?.poids, couvertureLigne ? 'm²' : 'kg');
+                                    return info ? <div className="absolute left-0 top-full whitespace-nowrap text-[10px] leading-tight text-muted-foreground" title={TITRE_CONTENANTS_COUCHE}>{info}</div> : null;
+                                  })()}
+                                </div>,
                                 unite: <Input value={l.unite || ''} onChange={e => updateLigne(l.id, 'unite', e.target.value)} className="h-8 text-sm" />,
                                 prixht: (
                                   <div>

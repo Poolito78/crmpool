@@ -1,4 +1,5 @@
 import { useState, useRef, Fragment, useEffect, useCallback, type CSSProperties } from 'react';
+import { contenantsCouche, TITRE_CONTENANTS_COUCHE } from '@/lib/contenantsCouche';
 import { valeursVisibles } from '@/lib/variantesCompo';
 import { type Devis, type Client, type Produit, type LigneDevis, poidsDeLaFiche, couvertureM2, consoPourSurface, consoFiche, libelleSurface, uniteDeLigne, consoDeLigne, calculerTotalLigne, calculerTotalDevis, totalPourMemoire, formatMontant, formatDate } from '@/lib/store';
 import { Printer, Pencil, Loader2, Send, FolderOpen, FileText, X } from 'lucide-react';
@@ -306,6 +307,19 @@ export default function DevisPreview({ devis, client, produits = [], onEdit, onO
   const lignesAuxSurfaces = devis.lignes.map(l => ({ ...l, surfaceM2: getSurfaceLigne(l.id) || undefined }));
   const coutLigneDevis = (l: LigneDevis, surface: number) =>
     coutChantierLigne({ ...l, surfaceM2: surface || undefined }, produits, surfaceGlobale, uniteSurface, lignesAuxSurfaces);
+  /** En « Qté chantier » : les contenants de la couche seule, en gris sous la quantité — hors total. */
+  const contenantsDeCouche = (l: LigneDevis) => {
+    if (l.qteMode !== 'chantier' || !l.produitId) return null;
+    const prod = produits.find(p => p.id === l.produitId);
+    const u = uniteL(l);
+    const surface = getSurfaceLigne(l.id);
+    const conso = consoPourSurface(prod, consoDeLigne(l, u), u) ?? consoDeLigne(l, u) ?? consoFiche(prod, u);
+    const couverture = u === 'ml' ? null : couvertureM2(prod);
+    const info = contenantsCouche(l, surface > 0 && conso ? surface * conso : null, couverture ?? prod?.poids, couverture ? 'm²' : 'kg');
+    return info
+      ? <div style={{ fontSize: '9px', fontWeight: 'normal', color: '#888', whiteSpace: 'nowrap' }} title={TITRE_CONTENANTS_COUCHE}>{info}</div>
+      : null;
+  };
   function setSurface(ligneId: string, val: number) {
     setSurfacesParLigne(prev => ({ ...prev, [ligneId]: val }));
     onSurfaceChange?.(ligneId, val);
@@ -1260,7 +1274,7 @@ export default function DevisPreview({ devis, client, produits = [], onEdit, onO
                             <td className="py-1.5 px-1 text-right">{conso > 0 ? <>{fmt(conso)}{consoUniteEl(l)}</> : ''}</td>
                             <td className="py-1.5 px-1 text-right">{kg != null ? fmt(kg, 2) : ''}</td>
                             <td className="py-1.5 px-1 text-right">{poidsC ?? ''}</td>
-                            <td className="py-1.5 px-1 text-right font-semibold text-primary">{auKg ? '' : l.quantite || ''}</td>
+                            <td className="py-1.5 px-1 text-right font-semibold text-primary">{auKg ? '' : l.quantite || ''}{!auKg && contenantsDeCouche(l)}</td>
                             <td className={`py-1.5 px-1 text-right${auKg ? ' font-semibold text-primary' : ''}`}>{auKg ? (l.quantite ? fmt(l.quantite, 2) : '') : poidsC && l.quantite ? Math.round(l.quantite * poidsC * 10) / 10 : ''}</td>
                             <td className="py-1.5 px-1 text-right">{l.prixUnitaireHT > 0 ? formatMontant(l.prixUnitaireHT * (1 - l.remise / 100)) : ''}</td>
                             <td className="py-1.5 px-1 text-right text-muted-foreground">{prixKg != null ? `(${formatMontant(prixKg)})` : ''}</td>
@@ -1477,7 +1491,7 @@ export default function DevisPreview({ devis, client, produits = [], onEdit, onO
                             );
                           })()}
                         </td>
-                        <td className="py-2 text-right">{l.quantite || ''}</td>
+                        <td className="py-2 text-right">{l.quantite || ''}{contenantsDeCouche(l)}</td>
                         <td className="py-2 text-center">{l.unite || ''}</td>
                         {showRemise && <td className="py-2 text-right">{l.prixUnitaireHT > 0 ? formatMontant(l.prixUnitaireHT) : ''}</td>}
                         {showRemise && <td className="py-2 text-right">{l.remise > 0 ? `${l.remise}%` : ''}</td>}
