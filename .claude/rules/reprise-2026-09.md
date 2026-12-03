@@ -741,6 +741,13 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   couche — confirmé le 03/12), pigment 10 % = 0,07 kg/m² en
   PIGMENT04 (un sachet de 0,4 kg par kit de 5 m²), Clear en option. Ne sort
   d'office que si la demande dit « unpigmented » (tous les mots du nom).
+- **Marquage sur existant Flowcoat SF41 filmogène** (migration
+  `20261203120000`, **appliquée** le 03/12) : FLOWCOATSF41 (kit 14 kg) à
+  **0,6 kg/m² en deux couches de 0,3** — UN composant à 0,6, pas deux
+  lignes de 0,3 qui s'arrondiraient chacune au kit. Ni primaire ni
+  antidérapant. Sur un sol du document en SF41, les zones de marquage le
+  prennent d'office (`marquagesSurExistant` : marquage dont le nom porte un
+  code du système du sol — SF41, 319 —, sinon 319 Concrete).
 - **« Chiffrer en système » sur chaque ZONE** du système du document
   (flèches, pictogrammes, hachures) : un système choisi fait de la ligne une
   ligne système (`systemeManuel`) ; « aucun » la ramène dans les zones.

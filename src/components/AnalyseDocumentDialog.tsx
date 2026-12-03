@@ -3161,8 +3161,16 @@ const [contratOdoo, setContratOdoo] = useState<
     const estMarquage = (z: ZoneDemande) => !!(z.hachure || z.signaletique || z.couleurParDefaut || z.bande);
     const zones = [...systemeDocumentBase.zones.entries()];
     if (!zones.some(([, z]) => !estMarquage(z))) return m;
-    const marquage = systemes.find(sy => /^marquage sur existant /i.test(sy.nom) && /concrete/i.test(sy.nom))
-      ?? systemes.find(sy => /^marquage sur existant /i.test(sy.nom));
+    /* Le marquage de la gamme du sol d'abord (03/12) : sur un Flowcoat SF41,
+       le « Marquage sur existant Flowcoat SF41 filmogène » — même code
+       (SF41, 319…) dans le nom ; sinon le 319 Concrete, le défaut. */
+    const marquages = systemes.filter(sy => /^marquage sur existant /i.test(sy.nom));
+    const codesSol = (systemeDocumentBase.rap.retenu?.nom ?? '').match(/\b[a-z]*\d+[a-z0-9]*\b/gi) ?? [];
+    const deLaGamme = (sy: Systeme) => codesSol.some(code => new RegExp(`\\b${code}\\b`, 'i').test(sy.nom));
+    const marquage = marquages.find(sy => deLaGamme(sy) && /concrete/i.test(sy.nom))
+      ?? marquages.find(deLaGamme)
+      ?? marquages.find(sy => /concrete/i.test(sy.nom))
+      ?? marquages[0];
     if (!marquage) return m;
     for (const [i, z] of zones) {
       if (!estMarquage(z) || systemeManuel[i] !== undefined) continue;
