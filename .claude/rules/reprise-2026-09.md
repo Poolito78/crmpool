@@ -727,7 +727,7 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   `20261203100000`, **appliquée** le 03/12) : au choix, à côté du 319
   Concrete qui reste le défaut. Deux couches de 319 Unpigmented pigmenté,
   sans charge, **0,7 kg/m² de résine pour les deux couches** (0,35 par
-  couche — interprétation à confirmer), pigment 10 % = 0,07 kg/m² en
+  couche — confirmé le 03/12), pigment 10 % = 0,07 kg/m² en
   PIGMENT04 (un sachet de 0,4 kg par kit de 5 m²), Clear en option. Ne sort
   d'office que si la demande dit « unpigmented » (tous les mots du nom).
 - **« Chiffrer en système » sur chaque ZONE** du système du document
