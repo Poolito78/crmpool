@@ -150,7 +150,7 @@ import {
 } from '@/lib/store';
 import ReceptionCommandeDialog from '@/components/ReceptionCommandeDialog';
 import { supabase } from '@/integrations/supabase/client';
-import { chercherPartenairesOdoo, fournisseurDepuisPartenaire, societePartenaire, type PartenaireOdoo } from '@/lib/fournisseurOdoo';
+import { chercherPartenairesOdooParMots, clientsPourFournisseur, fournisseurDepuisClient, fournisseurDepuisPartenaire, societePartenaire, type ClientCandidatFournisseur, type PartenaireOdoo } from '@/lib/fournisseurOdoo';
 import { chargerListeNoire } from '@/lib/produitsSupprimes';
 import { type ExtractedContact } from '@/components/EmailToContactDialog';
 
@@ -657,6 +657,8 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
    */
   const zoneTexteRef = useRef<HTMLTextAreaElement>(null);
   const [odooResultats, setOdooResultats] = useState<PartenaireOdoo[] | null>(null);
+  /** Le nom entier n'a rien rendu : les mots seuls qui ont trouvé ces fiches. */
+  const [odooMotsRetenus, setOdooMotsRetenus] = useState<string[] | null>(null);
 
   /**
    * Interroge le fichier PARTENAIRES d'Odoo — clients et fournisseurs y
@@ -670,8 +672,11 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
     }
     setOdooEnCours(true);
     try {
-      const trouves = await chercherPartenairesOdoo(terme);
+      /* Ponctuation retirée (« REFLEX' »), puis mot distinctif par mot
+         distinctif si le nom entier ne rend rien (`fournisseurOdoo.ts`). */
+      const { partenaires: trouves, motsRetenus } = await chercherPartenairesOdooParMots(terme);
       setOdooResultats(trouves);
+      setOdooMotsRetenus(motsRetenus?.length ? motsRetenus : null);
       if (!trouves.length) toast.info(`Aucune fiche Odoo pour « ${terme} ».`);
     } catch (e) {
       /* Odoo injoignable ou identifiants expirés : on le dit, plutôt que de
@@ -779,6 +784,22 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
    * coordonnées, qu'on complétera, qu'un devis bloqué faute de pouvoir
    * rattacher ses prix à quelqu'un.
    */
+  const creerFournisseurDepuisClient = useCallback((c: Client) => {
+    /* Un client peut aussi nous vendre : ses coordonnées sont déjà au
+       fichier, on les recopie plutôt que de partir d'une fiche nue. */
+    const { fournisseur, existant } = fournisseurDepuisClient(c, fournisseurs, generateId);
+    if (!existant) updateFournisseurs(prev => [...prev, fournisseur]);
+    setDfFournisseurId(fournisseur.id);
+    setOdooCible(null);
+    setOdooResultats(null);
+    setOdooMotsRetenus(null);
+    setOdooTerme('');
+    const nom = fournisseur.societe || fournisseur.nom;
+    toast.success(existant
+      ? `${nom} était déjà dans vos fournisseurs : fournisseur rattaché.`
+      : `${nom} ajouté aux fournisseurs avec les coordonnées de sa fiche client.`);
+  }, [fournisseurs, updateFournisseurs]);
+
   const creerFournisseurDepuisDocument = useCallback((nom: string) => {
     const fournisseur: Fournisseur = {
       id: generateId(),
@@ -827,14 +848,21 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
   );
 
   /** Le bloc de recherche, partagé par les trois formulaires. */
-  const rechercheOdoo = (cible: 'devis' | 'commande' | 'fournisseur') => (
+  const rechercheOdoo = (cible: 'devis' | 'commande' | 'fournisseur', termeInitial?: string) => (
     <div className="col-span-2 space-y-1">
       {odooCible !== cible ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
           <button
             type="button"
             className="text-[11px] text-primary underline underline-offset-2"
-            onClick={() => { setOdooCible(cible); setOdooResultats(null); }}
+            onClick={() => {
+              setOdooCible(cible); setOdooResultats(null); setOdooMotsRetenus(null);
+              /* Le nom lu sur le document : la recherche part d'elle-même. */
+              if (termeInitial && termeInitial.trim().length >= 3) {
+                setOdooTerme(termeInitial);
+                chercherPartenaireOdoo(termeInitial);
+              }
+            }}
           >
             {cible === 'fournisseur'
               ? 'Le fournisseur n’est pas dans la liste ? Chercher dans Odoo'
@@ -870,12 +898,18 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
             </Button>
             <Button
               type="button" size="sm" variant="ghost" className="h-7 text-[11px]"
-              onClick={() => { setOdooCible(null); setOdooResultats(null); }}
+              onClick={() => { setOdooCible(null); setOdooResultats(null); setOdooMotsRetenus(null); }}
             >
               Annuler
             </Button>
           </div>
 
+          {odooResultats?.length && odooMotsRetenus ? (
+            <p className="text-[11px] text-warning">
+              Rien pour le nom entier — fiches qui portent « {odooMotsRetenus.join(' » ou « ')} » :
+              à vérifier avant de retenir.
+            </p>
+          ) : null}
           {odooResultats?.length ? (
             <div className="max-h-48 space-y-0.5 overflow-y-auto">
               {odooResultats.map(p => (
@@ -1810,7 +1844,7 @@ const [contratOdoo, setContratOdoo] = useState<
     setDfFiche({}); setDfOdoo(null); setDfOdooEtat(''); setDfOdooChoix({}); setDfOdooPartenaire(undefined);
     dfTouche.current = false;
     chercheFaitePour.current = null;
-    setOdooCible(null); setOdooResultats(null); setOdooTerme('');
+    setOdooCible(null); setOdooResultats(null); setOdooMotsRetenus(null); setOdooTerme('');
     let impose = typeImposeRef.current || undefined;
     /** Concurrent reconnu par son nom : le document a été classé en devis concurrent. */
     let concurrentDetecte: { id: string; nom: string } | undefined;
@@ -9836,7 +9870,41 @@ const [contratOdoo, setContratOdoo] = useState<
                             )}
                             {/* Le fichier partenaires d'Odoo en sait plus que
                                 notre liste : la fiche y existe souvent déjà. */}
-                            <div className="grid grid-cols-2">{rechercheOdoo('fournisseur')}</div>
+                            {/* Déjà CLIENT ? Un client peut aussi être
+                                fournisseur : sa fiche a les coordonnées. */}
+                            {(() => {
+                              const vus = new Set<string>();
+                              const candidats: ClientCandidatFournisseur[] = [];
+                              for (const t of [nomLu, odooCible === 'fournisseur' ? odooTerme : '']) {
+                                if (!t) continue;
+                                for (const c of clientsPourFournisseur(t, clients)) {
+                                  if (!vus.has(c.client.id)) { vus.add(c.client.id); candidats.push(c); }
+                                }
+                              }
+                              if (!candidats.length) return null;
+                              return (
+                                <div className="rounded border border-primary/30 bg-primary/5 p-1.5 space-y-1">
+                                  <p className="text-[11px] text-muted-foreground">
+                                    Déjà client dans MonCRM ? Le créer aussi en fournisseur, avec ses coordonnées :
+                                  </p>
+                                  <div className="flex flex-wrap gap-1">
+                                    {candidats.slice(0, 6).map(({ client: c, mots }) => (
+                                      <button
+                                        key={c.id}
+                                        type="button"
+                                        title={`retrouvé sur « ${mots.join(' ')} » — ${[c.codePostal, c.ville, c.email].filter(Boolean).join(' · ') || 'aucune coordonnée'}`}
+                                        className="px-1.5 py-0.5 rounded bg-background border text-[11px] hover:bg-primary/10 text-left"
+                                        onClick={() => creerFournisseurDepuisClient(c)}
+                                      >
+                                        <span className="font-medium">{c.societe || c.nom}</span>
+                                        {c.ville && <span className="text-muted-foreground"> — {c.ville}</span>}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              );
+                            })()}
+                            <div className="grid grid-cols-2">{rechercheOdoo('fournisseur', nomLu)}</div>
                             {nomLu && odooCible !== 'fournisseur' && (
                               <button
                                 type="button"

@@ -930,6 +930,16 @@ créé s'il est absent (même courriel ou même raison sociale = réutilisé). R
 Odoo dans les notes (« partenaire #… »). La recherche passe par `odoo-prix`,
 déjà déployée. ⚠️ Un contact rattaché → la société mère est retenue.
 
+**Fournisseur absent d'une offre reçue** (3 déc.) : un CLIENT peut aussi être
+fournisseur. Sous « … n'est pas dans vos fournisseurs », les clients MonCRM
+qui portent un mot distinctif du nom lu (`clientsPourFournisseur` : ni forme
+juridique, ni « signalisation ») sont proposés ; un clic recopie leurs
+coordonnées (`fournisseurDepuisClient`, TVA/SIRET en note, conditions à zéro,
+fournisseur existant réutilisé). Rien n'est retenu d'office. La recherche
+Odoo part du nom lu, **sans la ponctuation** (« REFLEX' » ne trouvait rien),
+puis mot distinctif par mot distinctif si le nom entier ne rend rien
+(`chercherPartenairesOdooParMots`) — l'écran dit alors « à vérifier ».
+
 ## Options avec variantes dans la fenêtre des options (16 nov.)
 
 `OptionsArticleDialog.tsx` : quand on coche une option dont l'article a des
