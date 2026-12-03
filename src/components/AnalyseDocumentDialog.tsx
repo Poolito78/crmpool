@@ -297,6 +297,8 @@ function poidsUnitaireDe(p: Produit): number | null {
 
 /** `systemeManuel` : la ligne se chiffre en article, système reconnu ou non. */
 const SANS_SYSTEME = '__sans_systeme__';
+/** Une zone de marquage gardée dans le système du document, comptée dans sa surface. */
+const DANS_DOCUMENT = '__document__';
 
 /** Un interlocuteur rattaché à la société cliente, chez Odoo. */
 interface ContactOdoo {
@@ -3073,12 +3075,12 @@ const [contratOdoo, setContratOdoo] = useState<
     });
   }, [produits, texteDemande, tagsDe]);
 
-  const systemesDetectes = useMemo(() => {
+  const detectesBase = useMemo(() => {
     const m = new Map<number, RapprochementSysteme>();
     if (!systemes.length || result?.typeDocument === 'offre_prix') return m;
     (result?.lignes || []).forEach((l, i) => {
       const manuel = systemeManuel[i];
-      if (manuel === SANS_SYSTEME) return;
+      if (manuel === SANS_SYSTEME || manuel === DANS_DOCUMENT) return;
       const r = manuel
         ? systemeImpose(manuel, texteDemande(l, i), systemes)
         : rapprocherSysteme(texteDemande(l, i), systemes);
@@ -3118,7 +3120,7 @@ const [contratOdoo, setContratOdoo] = useState<
    * décrivent un tracé en deviennent les ZONES : une surface chacune, un
    * seul chiffrage pour le chantier (`chiffrerZones`).
    */
-  const systemeDocument = useMemo(() => {
+  const systemeDocumentBase = useMemo(() => {
     const lignes = result?.lignes || [];
     if (!systemes.length || !lignes.length || result?.typeDocument === 'offre_prix') return null;
     const corps = [texte, result?.notes, ...lignes.map((l, i) => texteDemande(l, i))]
@@ -3128,12 +3130,53 @@ const [contratOdoo, setContratOdoo] = useState<
     const rap = (systemeDocumentManuel && systemeImpose(systemeDocumentManuel, corps, systemes)) || nomme;
     const zones = new Map<number, ZoneDemande>();
     lignes.forEach((l, i) => {
-      if (systemesDetectes.has(i)) return;
+      if (detectesBase.has(i)) return;
       const z = zoneDeDemande(texteDemande(l, i), l.quantite, l.unite, taillesDeLigne(i));
       if (z) zones.set(i, z);
     });
     return zones.size ? { rap, nomme: nomme.nom, zones } : null;
-  }, [result, systemes, texte, texteDemande, systemesDetectes, systemeDocumentManuel, taillesDeLigne]);
+  }, [result, systemes, texte, texteDemande, detectesBase, systemeDocumentManuel, taillesDeLigne]);
+
+  /**
+   * LE MARQUAGE SE POSE SUR LE SOL QU'ON VIENT DE COULER (03/12).
+   *
+   * « Peinture sol atelier 700 m² », « Zones parking 450 m² », puis des
+   * hachures jaune/noir et des flèches : le système du document (BC UNI)
+   * comptait 1 190,41 m² peints — les 40 m² de marquage prenaient primaire,
+   * masse et finition comme s'ils étaient un sol de plus. Quand le document
+   * a au moins une vraie surface de sol, ses zones de MARQUAGE (hachures,
+   * flèches et pictogrammes, bandes et lignes) se chiffrent d'office en
+   * « Marquage sur existant » et sortent de la surface du système. Le
+   * sélecteur de la ligne les y ramène (« nouvelle zone du système »).
+   */
+  const marquagesSurExistant = useMemo(() => {
+    const m = new Map<number, RapprochementSysteme>();
+    if (!systemeDocumentBase) return m;
+    const estMarquage = (z: ZoneDemande) => !!(z.hachure || z.signaletique || z.couleurParDefaut || z.bande);
+    const zones = [...systemeDocumentBase.zones.entries()];
+    if (!zones.some(([, z]) => !estMarquage(z))) return m;
+    const marquage = systemes.find(sy => /^marquage sur existant /i.test(sy.nom) && /concrete/i.test(sy.nom))
+      ?? systemes.find(sy => /^marquage sur existant /i.test(sy.nom));
+    if (!marquage) return m;
+    for (const [i, z] of zones) {
+      if (!estMarquage(z) || systemeManuel[i] !== undefined) continue;
+      const l = result?.lignes?.[i];
+      const r = l ? systemeImpose(marquage.nom, texteDemande(l, i), systemes) : null;
+      if (r) m.set(i, r);
+    }
+    return m;
+  }, [systemeDocumentBase, systemes, systemeManuel, result, texteDemande]);
+
+  const systemesDetectes = useMemo(() => {
+    if (!marquagesSurExistant.size) return detectesBase;
+    return new Map([...detectesBase, ...marquagesSurExistant]);
+  }, [detectesBase, marquagesSurExistant]);
+
+  const systemeDocument = useMemo(() => {
+    if (!systemeDocumentBase || !marquagesSurExistant.size) return systemeDocumentBase;
+    const zones = new Map([...systemeDocumentBase.zones].filter(([i]) => !marquagesSurExistant.has(i)));
+    return zones.size ? { ...systemeDocumentBase, zones } : null;
+  }, [systemeDocumentBase, marquagesSurExistant]);
 
   /** La ligne est chiffrée par un système — le sien, ou celui du document. */
   const estLigneSysteme = useCallback(
@@ -8659,12 +8702,22 @@ const [contratOdoo, setContratOdoo] = useState<
                                           <SelectItem value={SANS_SYSTEME} className="text-xs">
                                             aucun — chiffrer en article
                                           </SelectItem>
+                                          {systemeDocumentBase && (
+                                            <SelectItem value={DANS_DOCUMENT} className="text-xs">
+                                              nouvelle zone du système du document (comptée dans sa surface)
+                                            </SelectItem>
+                                          )}
                                           <SelectSeparator />
                                           {nomsSystemes.map(n => (
                                             <SelectItem key={n} value={n} className="text-xs">{n}</SelectItem>
                                           ))}
                                         </SelectContent>
                                       </Select>
+                                      {marquagesSurExistant.has(i) && (
+                                        <span className="text-primary" title="Le marquage se pose sur le sol du système du document : il n'en prend ni primaire, ni masse, ni finition.">
+                                          posé sur le sol de {systemeDocumentBase?.rap.retenu?.nom ?? 'système du document'} — hors de sa surface
+                                        </span>
+                                      )}
                                     </div>
                                   ) : (
                                     <button

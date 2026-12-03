@@ -767,6 +767,15 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   par-dessus sur la moitié (défaut, comme DEV-2026-029 : 26 m² + 13 m²), ou
   moitié chacune (13 + 13). La couche par-dessus (`surCouche`) ne reprend ni
   primaire ni saupoudrage.
+- **Le marquage se pose sur le sol du document** (03/12,
+  `marquagesSurExistant`) : « atelier 700 m² » + « parking 450 m² » +
+  hachures et flèches en Flowfast BC UNI comptaient 1 190,41 m² peints —
+  le marquage prenait primaire, masse et finition. Dès que le système du
+  document a une vraie surface de sol, ses zones de marquage (hachure,
+  signalétique, couleur par défaut, bande) passent d'office en « Marquage
+  sur existant » (319 Concrete d'abord) et sortent de sa surface. Le
+  sélecteur de la ligne les y ramène : « nouvelle zone du système du
+  document » (`DANS_DOCUMENT`).
 - **Système du document choisi à la main** (`systemeDocumentManuel`) : liste
   à la place du nom, « Marquage sur existant » pour des hachures sur sol revêtu.
 - **Le devis range un système par phases** (`phasesDuSysteme`, `enPhases`) :
