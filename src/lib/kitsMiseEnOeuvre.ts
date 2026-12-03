@@ -39,6 +39,13 @@ export interface DoseKit {
   contenant?: string;
 }
 
+export interface CoucheKit {
+  /** « Couche 1 (0,5 kg/m²) ». */
+  libelle: string;
+  /** Le mélange d'un kit pour cette couche. */
+  doses: DoseKit[];
+}
+
 export interface ZoneKits {
   /** Nom de la zone (« Peinture sol atelier »), quand le groupe en a plusieurs. */
   libelle?: string;
@@ -46,6 +53,13 @@ export interface ZoneKits {
   kits: number;
   surfaceKit: number;
   doses: DoseKit[];
+  /**
+   * UN MÉLANGE PAR COUCHE (03/12) : la même résine sur deux lignes (319 à
+   * 0,5 puis 0,3 kg/m²) = deux couches, deux mélanges. Le reste du kit
+   * (pigment, catalyseur) se répartit au poids de résine de chaque couche —
+   * il y est dosé. Absent quand le groupe n'a qu'une couche.
+   */
+  couches?: CoucheKit[];
 }
 
 export interface ASortir {
@@ -113,6 +127,36 @@ interface LigneCalc {
 }
 
 /**
+ * Les couches d'un kit : un article présent sur plusieurs lignes (même
+ * article, sinon même libellé) en fait autant de couches, dans l'ordre du
+ * devis. Les autres articles du kit sont partagés au prorata de la conso de
+ * chaque couche — 0,5 et 0,3 kg/m² de 319 prennent 5/8 et 3/8 du pigment et
+ * du catalyseur. `undefined` s'il n'y a qu'une couche.
+ */
+function couchesDe(membres: LigneCalc[], surfaceKit: number): CoucheKit[] | undefined {
+  const cle = (c: LigneCalc) => c.l.produitId || (c.l.description || '').trim().toUpperCase();
+  const compte = new Map<string, number>();
+  for (const c of membres) compte.set(cle(c), (compte.get(cle(c)) ?? 0) + 1);
+  const repetee = [...compte.entries()].find(([, n]) => n >= 2)?.[0];
+  if (!repetee) return undefined;
+  const couches = membres.filter(c => cle(c) === repetee);
+  const autres = membres.filter(c => cle(c) !== repetee);
+  const total = couches.reduce((s, c) => s + c.conso, 0);
+  if (!(total > 0)) return undefined;
+  return couches.map((c, k) => {
+    const part = c.conso / total;
+    const d = (x: LigneCalc, facteur: number): DoseKit => {
+      const v = x.conso * surfaceKit * facteur;
+      return { libelle: libelleDe(x.l), dose: v, contenant: contenantDeDose(v, x.article) };
+    };
+    return {
+      libelle: `Couche ${k + 1} (${fr(c.conso)} kg/m²)`,
+      doses: [d(c, 1), ...autres.map(a => d(a, part))],
+    };
+  });
+}
+
+/**
  * Le résumé des kits, groupe par groupe. Un groupe sans ligne chiffrable à la
  * surface (signalisation verticale, port) n'y paraît pas.
  */
@@ -177,7 +221,9 @@ export function kitsParGroupe(
     const zone = (surface: number, membres: LigneCalc[], libelle?: string): ZoneKits => {
       const kits = Math.max(1, Math.round(surface / kit));
       const surfaceKit = surface / kits;
-      return { libelle, surface, kits, surfaceKit, doses: membres.map(c => dose(c, surfaceKit)) };
+      const doses = membres.map(c => dose(c, surfaceKit));
+      const couches = couchesDe(membres, surfaceKit);
+      return { libelle, surface, kits, surfaceKit, doses, ...(couches ? { couches } : {}) };
     };
 
     const zones: ZoneKits[] = partition
@@ -215,8 +261,18 @@ export function kitsEnHtml(groupes: GroupeKits[]): string {
     for (const z of g.zones) {
       const nom = z.libelle ? `${esc(z.libelle)} — ` : '';
       parts.push(`<p><strong>${nom}${fr(z.surface, 2)} ${g.unite} : ${z.kits} kit${z.kits > 1 ? 's' : ''} de ${fr(z.surfaceKit, 2)} ${g.unite}</strong></p>`);
-      parts.push('<ul>' + z.doses.map(d =>
-        `<li>${esc(d.libelle)} : <strong>${fr(d.dose)} kg</strong> par kit${d.contenant ? ` — ${esc(d.contenant)}` : ''}</li>`).join('') + '</ul>');
+      const li = (d: DoseKit) =>
+        `<li>${esc(d.libelle)} : <strong>${fr(d.dose)} kg</strong>${d.contenant ? ` — ${esc(d.contenant)}` : ''}</li>`;
+      if (z.couches) {
+        for (const c of z.couches) {
+          const poids = c.doses.reduce((s, d) => s + d.dose, 0);
+          parts.push(`<p>Mélange ${esc(c.libelle.replace(/^Couche/, 'couche'))} — par kit, ${fr(poids, 2)} kg :</p>`);
+          parts.push('<ul>' + c.doses.map(li).join('') + '</ul>');
+        }
+      } else {
+        parts.push(`<p>Mélange par kit — ${fr(z.doses.reduce((s, d) => s + d.dose, 0), 2)} kg :</p>`);
+        parts.push('<ul>' + z.doses.map(li).join('') + '</ul>');
+      }
     }
     parts.push('<p><u>À sortir pour ce groupe</u></p>');
     parts.push('<ul>' + g.aSortir.map(a =>

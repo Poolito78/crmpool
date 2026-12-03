@@ -69,6 +69,24 @@ describe('kitsParGroupe', () => {
     ]);
   });
 
+  it('deux couches de 319 (0,5 puis 0,3 kg/m²) : un mélange par couche, pigment et catalyseur au prorata', () => {
+    const [g] = kitsParGroupe([
+      L({ type: 'groupe', description: 'Finition' }),
+      L({ description: 'FLOWFAST 319', produitId: 'r319', consommation: 0.5, surfaceM2: 1150 }),
+      L({ description: 'FLOWFAST 319', produitId: 'r319', consommation: 0.3, surfaceM2: 1150 }),
+      L({ description: 'Catalyst (2 kg)', consommation: 0.078, surfaceM2: 1150 }),
+      L({ description: 'Pigment — gris', produitId: 'pig2', consommation: 0.08, surfaceM2: 700, note: 'pigment — Atelier : 0.08 kg/m² × 700 m²' }),
+      L({ description: 'Pigment — gris foncé', produitId: 'pig2', consommation: 0.08, surfaceM2: 450, note: 'pigment — Parking : 0.08 kg/m² × 450 m²' }),
+    ], { article });
+    const atelier = g.zones[0];
+    expect(atelier.couches!.map(c => [c.libelle, c.doses.map(d => [d.libelle, Math.round(d.dose * 1000) / 1000])])).toEqual([
+      ['Couche 1 (0,5 kg/m²)', [['FLOWFAST 319', 10], ['Catalyst (2 kg)', 0.975], ['Pigment — gris', 1]]],
+      ['Couche 2 (0,3 kg/m²)', [['FLOWFAST 319', 6], ['Catalyst (2 kg)', 0.585], ['Pigment — gris', 0.6]]],
+    ]);
+    const html = kitsEnHtml([g]);
+    expect(html).toContain('Mélange couche 1 (0,5 kg/m²) — par kit, 11,98 kg');
+  });
+
   it('aucun prix dans le HTML, et rien quand aucune ligne ne se calcule à la surface', () => {
     const html = kitsEnHtml(kitsParGroupe(FINITION, { article }));
     expect(html).toContain('Kits à préparer');

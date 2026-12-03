@@ -1704,5 +1704,8 @@ et sacs, prix QRM par sac, paliers 1 à 10. Hors Odoo : rien n'a été écrit da
   somme refait la surface (gris clair 700 + gris foncé 450, hachures jaune
   26 + noir 13) = une zone chacune avec ses kits. Contenant quand la dose
   tombe juste (« 1 × SNLC-1 »), sinon « à peser dans … ». En fin de groupe,
-  « À sortir » : total kg et contenants.
+  « À sortir » : total kg et contenants. **Un mélange par couche** : la même
+  résine sur deux lignes (319 à 0,5 puis 0,3 kg/m²) = deux couches, chacune
+  son mélange par kit ; pigment et catalyseur partagés au prorata de la
+  résine de la couche (dosés sur elle).
 
