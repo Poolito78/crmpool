@@ -773,6 +773,12 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   jaune (`composantsPourTeinte`). ⚠️ Dose en kg/m² **tronquée à 6
   décimales** : arrondie à 0,0429, 70 m² (3 kits pile) donnaient 4 kg.
   Pas en % de la base : dans BC Uni la base serait le Peran STC.
+  **Étendu aux quatre variantes de Flowcoat SF41** (migration
+  `20261204140000`, **appliquée**) : dose = SOMME des couches de SF41 ÷ 14
+  (0,5-1 mm 0,6 ; antidérapant 1,075 ; composite 0,7 ; filmogène 0,55),
+  pigments juste après la dernière couche, rôle « revêtement - pigment »
+  (jamais « saupoudrage » : `PREPARE_LE_SUPPORT` l'écarterait d'une
+  sur-couche). Plus aucun système n'emploie FLOWCOATSF41.
 - **Listes de systèmes triées par ordre alphabétique** (04/12,
   `nomsSystemes`) : « Chiffrer en système », système du document.
 - **« Chiffrer en système » sur chaque ZONE** du système du document
