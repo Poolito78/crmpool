@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, Sele
 import { ScanText, Upload, Loader2, CheckCircle2, AlertTriangle, FileText, X, PlusCircle, Package, Receipt, Mail, Users, Truck, Sparkles, Eye, EyeOff, ExternalLink, ChevronRight, Check, Trash2, RotateCcw } from 'lucide-react';
 import VoiceButton from '@/components/ui/VoiceButton';
 import { toast } from 'sonner';
+import { SelecteurSysteme } from '@/components/SelecteurSysteme';
 import { lireBonsPourExecution, pagesEnImages, ensemblesBpe, estTasmanPal, type BonPourExecution } from '@/lib/bonPourExecution';
 import { analyserDocument, extraireItemsPDF, extrairePagesPDF, recollerSignaletique, redresserMilliers, type DocumentAnalysis, type LigneAnalysee, type TypeDocument, TYPE_LABELS } from '@/lib/analyseDocument';
 import { convertirPeintureTeintee } from '@/lib/peintureTeintee';
@@ -4047,6 +4048,34 @@ const [contratOdoo, setContratOdoo] = useState<
     const l = result?.lignes?.[i];
     return !!l && !planKadri && estDemandeRetiree(souvenir(texteDemande(l, i)));
   }, [retraitLigne, result, planKadri, souvenir, texteDemande]);
+
+  /**
+   * TOUTES LES LIGNES DANS LE MÊME SYSTÈME (04/12) : le système de la ligne
+   * `i` — et sa variante si elle est choisie — est imposé à chaque ligne
+   * de la demande qui part au devis (une ligne retirée n'est pas touchée).
+   * Chaque ligne garde son sélecteur pour revenir en arrière.
+   */
+  const appliquerSystemeATout = useCallback((i: number, nom: string) => {
+    const n = result?.lignes?.length ?? 0;
+    const cibles = Array.from({ length: n }, (_, k) => k).filter(k => k === i || !ligneRetiree(k));
+    /* La variante EFFECTIVE de la ligne (choisie, ou lue dans son texte) :
+       une autre ligne sans indice resterait « variante à choisir ». */
+    const actuel = systemeDeLigne(i);
+    const variante = actuel && actuel.nom === nom ? actuel.id : varianteSysteme[i];
+    setSystemeManuel(pr => {
+      const m = { ...pr };
+      for (const k of cibles) m[k] = nom;
+      return m;
+    });
+    setVarianteSysteme(pr => {
+      const m = { ...pr };
+      for (const k of cibles) {
+        if (variante !== undefined) m[k] = variante; else delete m[k];
+      }
+      return m;
+    });
+    toast.success(`${nom} : ${cibles.length} ligne${cibles.length > 1 ? 's' : ''} chiffrée${cibles.length > 1 ? 's' : ''} dans ce système`);
+  }, [result, ligneRetiree, varianteSysteme, systemeDeLigne]);
 
   /** Retire ou rétablit une ligne, et l'apprend pour la même demande. */
   const basculerRetrait = useCallback((i: number, retirer: boolean) => {
@@ -8355,22 +8384,15 @@ const [contratOdoo, setContratOdoo] = useState<
                                     <span className="px-1.5 py-0.5 rounded text-[10px] bg-primary/15 text-primary">système</span>
                                     {/* Le système se choisit : « Marquage sur existant »
                                         pour des hachures sur un sol déjà revêtu. */}
-                                    <Select
+                                    <SelecteurSysteme
                                       value={rap.nom}
-                                      onValueChange={v => {
+                                      noms={nomsSystemes}
+                                      onChange={v => {
                                         setSystemeDocumentManuel(v === systemeDocument.nomme ? '' : v);
                                         setVarianteDocument('');
                                       }}
-                                    >
-                                      <SelectTrigger className="h-7 w-72 text-xs font-medium">
-                                        <SelectValue />
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        {nomsSystemes.map(n => (
-                                          <SelectItem key={n} value={n} className="text-xs">{n}</SelectItem>
-                                        ))}
-                                      </SelectContent>
-                                    </Select>
+                                      className="w-72 text-xs font-medium"
+                                    />
                                     <span className="text-muted-foreground">
                                       {rap.nom === systemeDocument.nomme ? 'nommé dans la demande' : 'choisi à la main'} · {systemeDocument.zones.size} zone(s) · {surfaceDocument.toLocaleString('fr-FR')} m² peints
                                     </span>
@@ -8566,27 +8588,20 @@ const [contratOdoo, setContratOdoo] = useState<
                                     {nomsSystemes.length > 0 && (
                                       <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
                                         <span>Chiffrer en système :</span>
-                                        <Select
+                                        <SelecteurSysteme
                                           value="__document__"
-                                          onValueChange={v => {
+                                          noms={nomsSystemes}
+                                          speciales={[{
+                                            value: '__document__',
+                                            label: `${systemeDuDocument?.nom ?? 'système du document'} (commun)`,
+                                          }]}
+                                          onChange={v => {
                                             if (v === '__document__') return;
                                             setSystemeManuel(pr => ({ ...pr, [i]: v }));
                                             setVarianteSysteme(pr => { const n = { ...pr }; delete n[i]; return n; });
                                           }}
-                                        >
-                                          <SelectTrigger className="h-7 w-56 text-[11px]">
-                                            <SelectValue />
-                                          </SelectTrigger>
-                                          <SelectContent>
-                                            <SelectItem value="__document__" className="text-xs">
-                                              {systemeDuDocument?.nom ?? 'système du document'} (commun)
-                                            </SelectItem>
-                                            <SelectSeparator />
-                                            {nomsSystemes.map(n => (
-                                              <SelectItem key={n} value={n} className="text-xs">{n}</SelectItem>
-                                            ))}
-                                          </SelectContent>
-                                        </Select>
+                                          className="w-56"
+                                        />
                                       </span>
                                     )}
                                     {/* HACHURES À DEUX TEINTES : deux poses au choix. */}
@@ -8781,31 +8796,37 @@ const [contratOdoo, setContratOdoo] = useState<
                                   {nomsSystemes.length > 0 && (sysRap || systemeManuel[i] !== undefined ? (
                                     <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                                       <span className="shrink-0">Chiffrer en système :</span>
-                                      <Select
+                                      <SelecteurSysteme
                                         value={systemeManuel[i] ?? sysRap?.nom ?? SANS_SYSTEME}
-                                        onValueChange={v => {
+                                        noms={nomsSystemes}
+                                        speciales={[
+                                          { value: SANS_SYSTEME, label: 'aucun — chiffrer en article' },
+                                          ...(systemeDocumentBase ? [{
+                                            value: DANS_DOCUMENT,
+                                            label: 'nouvelle zone du système du document (comptée dans sa surface)',
+                                          }] : []),
+                                        ]}
+                                        onChange={v => {
                                           setSystemeManuel(pr => ({ ...pr, [i]: v }));
                                           setVarianteSysteme(pr => { const n = { ...pr }; delete n[i]; return n; });
                                         }}
-                                      >
-                                        <SelectTrigger className="h-6 w-64 text-[11px]">
-                                          <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                          <SelectItem value={SANS_SYSTEME} className="text-xs">
-                                            aucun — chiffrer en article
-                                          </SelectItem>
-                                          {systemeDocumentBase && (
-                                            <SelectItem value={DANS_DOCUMENT} className="text-xs">
-                                              nouvelle zone du système du document (comptée dans sa surface)
-                                            </SelectItem>
-                                          )}
-                                          <SelectSeparator />
-                                          {nomsSystemes.map(n => (
-                                            <SelectItem key={n} value={n} className="text-xs">{n}</SelectItem>
-                                          ))}
-                                        </SelectContent>
-                                      </Select>
+                                        className="h-6 w-64"
+                                      />
+                                      {(() => {
+                                        const nom = systemeManuel[i] ?? sysRap?.nom;
+                                        if (!nom || nom === SANS_SYSTEME || nom === DANS_DOCUMENT) return null;
+                                        if ((result?.lignes?.length ?? 0) < 2) return null;
+                                        return (
+                                          <button
+                                            type="button"
+                                            className="shrink-0 rounded border border-primary/40 px-1.5 py-0.5 text-primary hover:bg-primary/10"
+                                            title={`Chiffrer toutes les lignes de la demande en ${nom} (variante comprise) — chaque ligne garde son sélecteur pour revenir en arrière`}
+                                            onClick={() => appliquerSystemeATout(i, nom)}
+                                          >
+                                            ↧ toutes les lignes
+                                          </button>
+                                        );
+                                      })()}
                                       {marquagesSurExistant.has(i) && (
                                         <span className="text-primary" title="Le marquage se pose sur le sol du système du document : il n'en prend ni primaire, ni masse, ni finition.">
                                           posé sur le sol de {systemeDocumentBase?.rap.retenu?.nom ?? 'système du document'} — hors de sa surface

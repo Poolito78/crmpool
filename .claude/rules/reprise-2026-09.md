@@ -785,6 +785,17 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   texte sélectionné au focus.
 - **Listes de systèmes triées par ordre alphabétique** (04/12,
   `nomsSystemes`) : « Chiffrer en système », système du document.
+- **Système cherché à la frappe** (04/12, `SelecteurSysteme.tsx`,
+  `filtreSystemes.ts`) : remplace les trois `Select` de système de
+  l'analyse (système du document, zone, ligne). Mot à mot, sans casse ni
+  accents ; ↑ ↓ Entrée Échap. Popover **`modal`** (sinon le verrou de
+  défilement du dialogue bloque la molette sur la liste), hauteur bornée à
+  `--radix-popover-content-available-height`, focus posé par
+  `onOpenAutoFocus` (`autoFocus` ne prenait pas). Vérifié dans un dialogue
+  Radix au navigateur.
+- **« ↧ toutes les lignes »** à côté du système d'une ligne
+  (`appliquerSystemeATout`) : impose ce système ET sa variante effective
+  (choisie ou lue dans le texte) à toutes les lignes non retirées.
 - **« Chiffrer en système » sur chaque ZONE** du système du document
   (flèches, pictogrammes, hachures) : un système choisi fait de la ligne une
   ligne système (`systemeManuel`) ; « aucun » la ramène dans les zones.
