@@ -605,3 +605,35 @@ describe('Marquage sur existant Flowfast 319 Unpigmented (deux couches, 03/12)',
     expect([...new Set(phasesDuSysteme(DEUX_COUCHES).values())]).toEqual(['Marquage sur existant']);
   });
 });
+
+/* SF41 BLANK pigmenté (règle du 04/12) : 1 kg de pigment par kit de 14 kg,
+   le double pour le jaune — Marquage sur existant Flowcoat SF41 filmogène. */
+describe('SF41 Blank : 1 kg de pigment par kit de 14 kg, 2 kg en jaune', () => {
+  const SF41_MARQUAGE: Systeme = {
+    id: 'sf41m', nom: 'Marquage sur existant Flowcoat SF41 filmogène', variante: 'Deux couches', support: 'tous', actif: true,
+    composants: [
+      composant({ id: 'sf', libelle: 'Flowcoat SF41 Blank (2 couches)', role: 'revêtement - 2 couches', consommation: 0.6, produitId: 'p-sf41b', ordre: 1 }),
+      composant({ id: 'pg', libelle: 'Pigment poudre micronisé (1 kg)', role: 'revêtement - pigment', consommation: 0.042857, produitId: 'p-pigkg', ordre: 2 }),
+      composant({ id: 'pj', libelle: 'Pigment poudre micronisé (2 kg) — jaune', role: 'revêtement - pigment jaune', consommation: 0.085714, obligatoire: false, produitId: 'p-pig2', ordre: 3 }),
+    ],
+  };
+  const poidsSF = (id?: string) => (id === 'p-sf41b' ? 14 : id === 'p-pigkg' ? 1 : id === 'p-pig2' ? 2 : undefined);
+  const l = chiffrerZones(SF41_MARQUAGE, [
+    { id: 'zb', libelle: 'Flèches', surfaceM2: 70, bande: false, couleur: 'blanc' },
+    { id: 'zj', libelle: 'Bandes jaunes', surfaceM2: 70, bande: false, couleur: 'jaune' },
+  ], { poidsParProduit: poidsSF });
+  const par = (cle: string) => l.find(x => x.cle === cle);
+
+  it('le jaune seul ne retient pas le standard', () => {
+    expect(teinteDuComposant(SF41_MARQUAGE.composants[1])).toBeUndefined();
+    expect(teinteDuComposant(SF41_MARQUAGE.composants[2])).toBe('jaune');
+    expect(par('pg:zj')).toBeUndefined();
+    expect(par('pj:zb')).toBeUndefined();
+  });
+  it('70 m² : 3 kits de 14 kg, 3 kg de pigment blanc, 3 sachets de 2 kg en jaune', () => {
+    expect(par('sf')!.contenants).toBe(6);                 // 84 kg pour les deux zones
+    expect(par('pg:zb')!.contenants).toBe(3);              // 3 kg
+    expect(par('pj:zj')!.contenants).toBe(3);              // 6 kg en sachets de 2 kg
+    expect(par('pj:zj')!.quantiteKg).toBeCloseTo(2 * par('pg:zb')!.quantiteKg, 1);
+  });
+});

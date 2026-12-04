@@ -764,6 +764,15 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   et « …, primaire Peran STC » (PERANSTC 12 kg à 0,30, le reste identique).
   « Peran » ou « Flowprime » écrit choisit ; « primaire » seul ne tranche pas.
   Le devis modèle « SYS - Flowshield BC Uni » reste la 3e entrée du menu.
+- **SF41 BLANK pigmenté par défaut** (règle du 04/12, migration
+  `20261204120000`, **appliquée**) dans Flowshield BC Uni (deux variantes)
+  et Marquage sur existant Flowcoat SF41 filmogène : FLOWCOATSF41B (14 kg)
+  au lieu de FLOWCOATSF41, + pigment standard PIGMENTKG à 1 kg par kit de
+  14 kg (conso SF41 ÷ 14) et « pigment jaune » facultatif PIGMENT2KG au
+  double (2 kg par kit), qui remplace le standard sur une zone / demande
+  jaune (`composantsPourTeinte`). ⚠️ Dose en kg/m² **tronquée à 6
+  décimales** : arrondie à 0,0429, 70 m² (3 kits pile) donnaient 4 kg.
+  Pas en % de la base : dans BC Uni la base serait le Peran STC.
 - **Listes de systèmes triées par ordre alphabétique** (04/12,
   `nomsSystemes`) : « Chiffrer en système », système du document.
 - **« Chiffrer en système » sur chaque ZONE** du système du document
