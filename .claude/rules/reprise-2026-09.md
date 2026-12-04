@@ -798,7 +798,8 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   (choisie ou lue dans le texte) à toutes les lignes non retirées.
 - **Deux devis modèles de réparation** (04/12, migration `20261204160000`,
   **appliquée**, repris des groupes de DEV-2026-221) : « SYS - Réparation
-  CEMREP MG4 » (VANMG4 30 kg/m², 100 m² sur 1,5 cm) et « SYS - Réparation
+  CEMREP MG4 » (VANMG4 31,8 kg/m² = 2,12 kg/m²/mm × 15 mm, 128 sacs pour
+  100 m², migration `20261204180000` ; le devis portait 30) et « SYS - Réparation
   mortier fissure » (100 ml 15 × 10 mm ; quartz 0,3-0,8 3 kg/m² sur 10 m²).
   Dose fissure **au volume de la saignée** (règle utilisateur, migration
   `20261204170000`, appliquée) : mortier 2,12 kg/m²/mm × 150 mm² =
