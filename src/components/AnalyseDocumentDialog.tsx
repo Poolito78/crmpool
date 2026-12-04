@@ -191,12 +191,18 @@ function LienFiche({ produit }: { produit: Produit }) {
  * LA COULEUR D'UN PIGMENT ET SON RAL, À PRÉCISER (02/12) : pastille, couleur,
  * et le RAL proposé (jaune 1023, noir 9005 — ceux des devis réalisés),
  * modifiable. Vide = « RAL ? », la ligne partira sans teinte.
+ *
+ * ⚠️ LA SAISIE EN COURS S'AFFICHE TELLE QU'ELLE EST (04/12) : `ral` n'est
+ * rendu qu'à 4 chiffres, et le champ l'affichait — la 1re touche (« 7 »)
+ * le vidait, on ne pouvait jamais taper un RAL. Le brouillon vit le temps
+ * de la saisie ; incomplet en quittant le champ, il retombe à « ? ».
  */
 function ChampRalTeinte({ couleur, ral, onChange, zone }: {
   couleur: string; ral?: string; onChange: (v: string) => void;
   /** Le nom de la zone, quand deux zones ont la même couleur (gris clair, gris foncé). */
   zone?: string;
 }) {
+  const [brouillon, setBrouillon] = useState<string | null>(null);
   const info = ral ? getRalInfo(`RAL ${ral}`) : undefined;
   return (
     <span className="flex shrink-0 items-center gap-1 rounded bg-primary/10 px-1 text-primary"
@@ -204,11 +210,17 @@ function ChampRalTeinte({ couleur, ral, onChange, zone }: {
       <span className="h-3 w-3 rounded-full border border-border" style={{ background: info?.hex ?? 'transparent' }} />
       {zone ? <span className="max-w-[9rem] truncate">{zone}</span> : couleur} · RAL
       <input
-        value={ral ?? ''}
+        value={brouillon ?? ral ?? ''}
         placeholder="?"
         inputMode="numeric"
         maxLength={4}
-        onChange={e => onChange(e.target.value.replace(/\D/g, ''))}
+        onFocus={e => e.target.select()}
+        onChange={e => {
+          const v = e.target.value.replace(/\D/g, '');
+          setBrouillon(v);
+          onChange(v);
+        }}
+        onBlur={() => setBrouillon(null)}
         className={`h-5 w-11 rounded border bg-background px-1 text-[11px] ${ral ? 'text-foreground' : 'border-warning'}`}
       />
     </span>

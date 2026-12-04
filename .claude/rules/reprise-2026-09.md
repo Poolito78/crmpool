@@ -779,6 +779,10 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   pigments juste après la dernière couche, rôle « revêtement - pigment »
   (jamais « saupoudrage » : `PREPARE_LE_SUPPORT` l'écarterait d'une
   sur-couche). Plus aucun système n'emploie FLOWCOATSF41.
+- ⚠️ **Le RAL d'un pigment ne se modifiait pas** (`ChampRalTeinte`, corrigé
+  le 04/12) : le champ affichait `ralDeTeinte`, qui ne rend un RAL qu'à 4
+  chiffres — la 1re touche le vidait. Brouillon local le temps de la saisie,
+  texte sélectionné au focus.
 - **Listes de systèmes triées par ordre alphabétique** (04/12,
   `nomsSystemes`) : « Chiffrer en système », système du document.
 - **« Chiffrer en système » sur chaque ZONE** du système du document
