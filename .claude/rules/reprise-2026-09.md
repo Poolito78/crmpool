@@ -815,7 +815,10 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   29,90 €/sac (offre Tremco 20157622, réf. VX609390025 ; surcharge matières
   et port hors prix), coefficient famille Vandex 1,53 → revendeur 45,75 €,
   public 65,36 € ; `dosage_epaisseur` 2,3 kg/m²/mm. Code VANCEM202 choisi
-  faute de code Odoo connu ; fournisseur Tremco absent de `fournisseurs`.
+  faute de code Odoo connu. Fournisseur TREMCO CPG = fiche **« Catherine
+  LEBEAU »** (4bf1b3ae-…, la société est dans `societe`, pas dans `nom` :
+  chercher un fournisseur sur `nom` ET `societe`) — rattaché par la
+  migration `20261204210000` (prix 29,90, réf. VX609390025, prioritaire).
 - **« Chiffrer en système » sur chaque ZONE** du système du document
   (flèches, pictogrammes, hachures) : un système choisi fait de la ligne une
   ligne système (`systemeManuel`) ; « aucun » la ramène dans les zones.
