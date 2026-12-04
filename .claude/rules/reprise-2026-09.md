@@ -799,10 +799,11 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
 - **Deux devis modèles de réparation** (04/12, migration `20261204160000`,
   **appliquée**, repris des groupes de DEV-2026-221) : « SYS - Réparation
   CEMREP MG4 » (VANMG4 30 kg/m², 100 m² sur 1,5 cm) et « SYS - Réparation
-  mortier fissure » (Peran STC 0,475 + SNL Filler 2,375 kg/ml en ratio 1:5,
-  100 ml 15 × 10 mm ; quartz 0,3-0,8 3 kg/m² sur 10 m²). ⚠️ Dose fissure
-  **à faire confirmer** : 2,85 kg/ml ≈ 10× le volume d'une saignée 15 × 10
-  (0,15 L/ml ≈ 0,29 kg/ml) — valeurs du devis gardées telles quelles.
+  mortier fissure » (100 ml 15 × 10 mm ; quartz 0,3-0,8 3 kg/m² sur 10 m²).
+  Dose fissure **au volume de la saignée** (règle utilisateur, migration
+  `20261204170000`, appliquée) : mortier 2,12 kg/m²/mm × 150 mm² =
+  0,318 kg/ml, ratio 1:5 → Peran STC 0,053 + SNL Filler 0,265 kg/ml (1 kit
+  12 kg + 2 sacs pour 100 ml). DEV-2026-221 portait 2,85 kg/ml, ~9× trop.
 - **« Chiffrer en système » sur chaque ZONE** du système du document
   (flèches, pictogrammes, hachures) : un système choisi fait de la ligne une
   ligne système (`systemeManuel`) ; « aucun » la ramène dans les zones.
