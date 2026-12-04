@@ -2375,6 +2375,11 @@ export default function Devis() {
         tva: 20,
         remise: lk.remise,
         consommation: lk.consommation || undefined,
+        /* Ligne au ml (kit fissure) : son unité, sa conso kg/ml et son
+           linéaire suivent — sinon elle tomberait au m² du devis. */
+        ...(lk.uniteSurface ? { uniteSurface: lk.uniteSurface } : {}),
+        ...(lk.consommationMl ? { consommationMl: lk.consommationMl } : {}),
+        ...(lk.surfaceM2 ? { surfaceM2: lk.surfaceM2 } : {}),
         note: lk.note,
       })),
       { id: subId, type: 'soustotal', description: '', quantite: 0, unite: '', prixUnitaireHT: 0, tva: 20, remise: 0 },

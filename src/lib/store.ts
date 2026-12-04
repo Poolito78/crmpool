@@ -404,6 +404,14 @@ export interface LigneKit {
   prixUnitaireHT: number;
   remise: number;
   consommation?: number;  // kg/m² — utilisé en mode calcul surface dans le devis
+  /**
+   * Kit au LINÉAIRE (04/12, kit fissure Peran) : unité propre de la ligne
+   * (`LigneDevis.uniteSurface`), sa conso en kg/ml et sa surface/linéaire
+   * par défaut. Absents = ligne au m² de l'unité du devis, comme avant.
+   */
+  uniteSurface?: UniteSurface;
+  consommationMl?: number;
+  surfaceM2?: number;
   note?: string;
   /** Variantes composées : prix saisi à la main, qui ne suit plus le prix de l'article. */
   prixFige?: boolean;

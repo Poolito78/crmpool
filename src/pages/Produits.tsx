@@ -3474,14 +3474,18 @@ export default function Produits() {
                             className="text-xs h-7"
                           />
                         </div>
-                        {/* Consommation */}
+                        {/* Consommation — kg/ml pour une ligne de kit au linéaire (kit fissure) */}
                         <div className="flex flex-col gap-0.5 w-20">
-                          <span className="text-xs text-muted-foreground">Conso kg/m²</span>
+                          <span className="text-xs text-muted-foreground">{lk.uniteSurface === 'ml' ? 'Conso kg/ml' : 'Conso kg/m²'}</span>
                           <Input
                             type="number" min={0} step={0.001}
-                            value={lk.consommation ?? ''}
+                            value={(lk.uniteSurface === 'ml' ? lk.consommationMl : lk.consommation) ?? ''}
                             placeholder="—"
-                            onChange={e => setLignesKit(prev => prev.map((l, i) => i !== idx ? l : { ...l, consommation: parseFloat(e.target.value) || undefined }))}
+                            onChange={e => {
+                              const v = parseFloat(e.target.value) || undefined;
+                              setLignesKit(prev => prev.map((l, i) => i !== idx ? l
+                                : l.uniteSurface === 'ml' ? { ...l, consommationMl: v, consommation: v } : { ...l, consommation: v }));
+                            }}
                             className="text-xs h-7"
                           />
                         </div>

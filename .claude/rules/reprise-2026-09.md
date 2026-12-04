@@ -819,6 +819,13 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   LEBEAU »** (4bf1b3ae-…, la société est dans `societe`, pas dans `nom` :
   chercher un fournisseur sur `nom` ET `societe`) — rattaché par la
   migration `20261204210000` (prix 29,90, réf. VX609390025, prioritaire).
+- **Kit KITFISSUREPERAN** (04/12, migration `20261204220000`) : bouton Kit
+  du devis ou code saisi en Réf. → groupe Peran STC 0,053 + SNL Filler
+  0,265 kg/ml sur 100 ml, quartz 3 kg/m² sur 10 m². Prix PUBLICS (convention
+  des kits). Pour qu'un kit porte des lignes au ml, `LigneKit` gagne
+  `uniteSurface` / `consommationMl` / `surfaceM2`, recopiés par `insertKit`
+  (Devis.tsx) ; l'éditeur de kit (Produits.tsx) montre « Conso kg/ml » sur
+  une ligne au ml. Pas vérifié au navigateur (connexion requise).
 - **« Chiffrer en système » sur chaque ZONE** du système du document
   (flèches, pictogrammes, hachures) : un système choisi fait de la ligne une
   ligne système (`systemeManuel`) ; « aucun » la ramène dans les zones.
