@@ -811,8 +811,11 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   migration `20261204190000`, appliquée) : Vandex CEMREP 202 (prise rapide,
   carrossable 1 h, 5-100 mm, sac 25 kg) à 2,3 kg/m²/mm (règle utilisateur ;
   la fiche dit 2,2) → 34,5 kg/m², 138 sacs pour 100 m² sur 1,5 cm.
-  ⚠️ **Article absent du catalogue** : ligne libre, prix 0, « À VÉRIFIER » —
-  à relier à l'article une fois créé.
+  Article **VANCEM202** créé et relié (migration `20261204200000`) : achat
+  29,90 €/sac (offre Tremco 20157622, réf. VX609390025 ; surcharge matières
+  et port hors prix), coefficient famille Vandex 1,53 → revendeur 45,75 €,
+  public 65,36 € ; `dosage_epaisseur` 2,3 kg/m²/mm. Code VANCEM202 choisi
+  faute de code Odoo connu ; fournisseur Tremco absent de `fournisseurs`.
 - **« Chiffrer en système » sur chaque ZONE** du système du document
   (flèches, pictogrammes, hachures) : un système choisi fait de la ligne une
   ligne système (`systemeManuel`) ; « aucun » la ramène dans les zones.
