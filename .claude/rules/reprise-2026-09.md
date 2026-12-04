@@ -805,6 +805,14 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   `20261204170000`, appliquée) : mortier 2,12 kg/m²/mm × 150 mm² =
   0,318 kg/ml, ratio 1:5 → Peran STC 0,053 + SNL Filler 0,265 kg/ml (1 kit
   12 kg + 2 sacs pour 100 ml). DEV-2026-221 portait 2,85 kg/ml, ~9× trop.
+  DEV-2026-221 lui-même corrigé en base (MG4, fissures, et pigment SF41 à
+  1 kg/kit = 143 kg au lieu de 200).
+- **« SYS - Réparation mortier hydraulique rapide CEMREP 202 »** (04/12,
+  migration `20261204190000`, appliquée) : Vandex CEMREP 202 (prise rapide,
+  carrossable 1 h, 5-100 mm, sac 25 kg) à 2,3 kg/m²/mm (règle utilisateur ;
+  la fiche dit 2,2) → 34,5 kg/m², 138 sacs pour 100 m² sur 1,5 cm.
+  ⚠️ **Article absent du catalogue** : ligne libre, prix 0, « À VÉRIFIER » —
+  à relier à l'article une fois créé.
 - **« Chiffrer en système » sur chaque ZONE** du système du document
   (flèches, pictogrammes, hachures) : un système choisi fait de la ligne une
   ligne système (`systemeManuel`) ; « aucun » la ramène dans les zones.
