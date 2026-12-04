@@ -519,3 +519,21 @@ describe('Flowcoat SF41 : la demande nomme la variante (03/12)', () => {
     expect(r.variantes).toHaveLength(4);
   });
 });
+
+describe('Flowshield BC Uni : primaire Flowprime LW ou Peran STC au choix (04/12)', () => {
+  const BC_UNI = [
+    systeme('Flowshield BC Uni', "Couche d'usure quartzée, primaire Flowprime LW"),
+    systeme('Flowshield BC Uni', "Couche d'usure quartzée, primaire Peran STC"),
+  ];
+  it('le primaire écrit retient sa variante', () => {
+    expect(rapprocherSysteme('Flowshield BC Uni primaire Peran STC 300 m²', BC_UNI)!.retenu?.variante)
+      .toBe("Couche d'usure quartzée, primaire Peran STC");
+    expect(rapprocherSysteme('Flowshield BC Uni avec Flowprime LW', BC_UNI)!.retenu?.variante)
+      .toBe("Couche d'usure quartzée, primaire Flowprime LW");
+  });
+  it('« primaire » seul ne tranche pas : les deux restent à choisir', () => {
+    const r = rapprocherSysteme('Flowshield BC Uni avec primaire', BC_UNI)!;
+    expect(r.retenu).toBeUndefined();
+    expect(r.variantes).toHaveLength(2);
+  });
+});

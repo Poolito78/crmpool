@@ -757,6 +757,15 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   système « Flowcoat SF41 Composite », renommé). Le mot écrit choisit la
   variante (`parMotDeVariante` : « composite », « antidérapant »,
   « filmogène » — mot propre à une seule variante).
+- **Flowshield BC Uni : primaire Peran STC au choix** (migration
+  `20261204100000`, **appliquée** le 04/12, fiche récap couche 2 :
+  « Flowprime LW, Protop 1000 ou Peran STC » à 0,30 kg/m²). Deux variantes :
+  « Couche d'usure quartzée, primaire Flowprime LW » (l'existante, renommée)
+  et « …, primaire Peran STC » (PERANSTC 12 kg à 0,30, le reste identique).
+  « Peran » ou « Flowprime » écrit choisit ; « primaire » seul ne tranche pas.
+  Le devis modèle « SYS - Flowshield BC Uni » reste la 3e entrée du menu.
+- **Listes de systèmes triées par ordre alphabétique** (04/12,
+  `nomsSystemes`) : « Chiffrer en système », système du document.
 - **« Chiffrer en système » sur chaque ZONE** du système du document
   (flèches, pictogrammes, hachures) : un système choisi fait de la ligne une
   ligne système (`systemeManuel`) ; « aucun » la ramène dans les zones.

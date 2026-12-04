@@ -1328,7 +1328,13 @@ export default function AnalyseDocumentDialog({ open, onOpenChange, initialFiles
   );
 
   /** Les noms de système, une fois chacun — le sélecteur de ligne les offre. */
-  const nomsSystemes = useMemo(() => [...new Set(systemes.map(s => s.nom))], [systemes]);
+  /* Par ordre alphabétique (règle du 04/12) : la table puis les devis
+     modèles arrivaient dans leur ordre de lecture, introuvables à l'œil. */
+  const nomsSystemes = useMemo(
+    () => [...new Set(systemes.map(s => s.nom))]
+      .sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base', numeric: true })),
+    [systemes],
+  );
   const { regles } = useReglesAccompagnement();
   /** Contrat cadre Odoo du client retenu, la société qui le porte, et ses prix. */
 const [contratOdoo, setContratOdoo] = useState<
