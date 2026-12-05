@@ -3050,6 +3050,21 @@ export default function Devis() {
     return savedId;
   }
 
+  /** Impression depuis l'aperçu du formulaire : le devis à l'écran s'enregistre
+   *  d'abord, et l'aperçu prend son id — `DevisPreview` le relit ensuite en base
+   *  et n'imprime que le numéro du serveur (règle du 05/12, `devisEnBase.ts`). */
+  function enregistrerFormulaireAvantImpression(): string | null {
+    const id = save(true);
+    if (!id) {
+      toast.error('Impression annulée : le devis doit d\'abord être enregistré', { description: 'Choisissez un client et ajoutez au moins une ligne.' });
+      return null;
+    }
+    // Devis neuf : le formulaire le suit désormais (sinon un nouvel enregistrement le dupliquerait).
+    if (!editingId) setEditingId(id);
+    setPreviewDevis(prev => prev && prev.id !== id ? { ...prev, id } : prev);
+    return id;
+  }
+
   // ── Mise en œuvre (MO) ──────────────────────────────────────────────────────
   const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   // Construit le récap HTML depuis groupes, notes (texte) et lignes (description + note de ligne)
@@ -7197,7 +7212,7 @@ ${dosage.source}` : ''}`}>
       {previewDevis && (
         <Dialog open={!!previewDevis} onOpenChange={() => setPreviewDevis(null)}>
           <DialogContent className="max-w-[98vw] md:max-w-[960px] max-h-[95vh] overflow-y-auto p-0 bg-muted/30">
-            <DevisPreview devis={previewDevis} client={clients.find(c => c.id === previewDevis.clientId)} produits={produits} lineImages={lineImages} onImageTailleChange={applyLineImageTaille} onUniteSurfaceChange={(u, garder) => changerUniteApercu(previewDevis, u, garder)} onEdit={() => { const d = previewDevis; setPreviewDevis(null); setEditingId(d.id); populateForm(d); setDialogOpen(true); }} onOdoo={odooPermis(previewDevis) ? () => { const d = previewDevis; setPreviewDevis(null); void creerDevisOdooDepuisListe(d); } : undefined} onOptionsChange={setPreviewOptions} initialShowConso={previewDevis.modeCalcul === 'surface' || previewOptions.showConso} initialShowRemise={previewOptions.showRemise} initialShowComposants={previewOptions.showComposants} initialShowKgRecap={previewOptions.showKgRecap} initialShowCoutChantier={previewOptions.showCoutChantier} initialShowCoutLigne={previewOptions.showCoutLigne} initialShowCoutGroupe={previewOptions.showCoutGroupe} initialShowLiens={previewOptions.showLiens} onPrint={() => { const updated = { ...previewDevis, statut: 'envoyé' as const }; setPreviewDevis(updated); updateDevis(prev => prev.map(d => d.id === previewDevis.id ? updated : d)); toast.success('Statut mis à jour : Envoyé'); }} onSurfaceChange={(ligneId, val) => { setPreviewDevis(prev => { if (!prev) return prev; const updated = { ...prev, lignes: prev.lignes.map(l => l.id === ligneId ? { ...l, surfaceM2: val || undefined } : l) }; updateDevis(all => all.map(d => d.id === updated.id ? updated : d)); return updated; }); }} />
+            <DevisPreview devis={previewDevis} client={clients.find(c => c.id === previewDevis.clientId)} produits={produits} lineImages={lineImages} onImageTailleChange={applyLineImageTaille} onUniteSurfaceChange={(u, garder) => changerUniteApercu(previewDevis, u, garder)} onEdit={() => { const d = previewDevis; setPreviewDevis(null); setEditingId(d.id); populateForm(d); setDialogOpen(true); }} onOdoo={odooPermis(previewDevis) ? () => { const d = previewDevis; setPreviewDevis(null); void creerDevisOdooDepuisListe(d); } : undefined} onOptionsChange={setPreviewOptions} initialShowConso={previewDevis.modeCalcul === 'surface' || previewOptions.showConso} initialShowRemise={previewOptions.showRemise} initialShowComposants={previewOptions.showComposants} initialShowKgRecap={previewOptions.showKgRecap} initialShowCoutChantier={previewOptions.showCoutChantier} initialShowCoutLigne={previewOptions.showCoutLigne} initialShowCoutGroupe={previewOptions.showCoutGroupe} initialShowLiens={previewOptions.showLiens} enregistrerAvantImpression={dialogOpen && (previewDevis.id === 'preview' || previewDevis.id === editingId) ? enregistrerFormulaireAvantImpression : undefined} onPrint={() => { /* Un modèle reste un modèle. Imprimé depuis le formulaire : son statut suit aussi, sinon le prochain enregistrement le remettrait. */ if (previewDevis.statut === 'système') return; if (dialogOpenRef.current && previewDevis.id === editingId) setStatut('envoyé'); const updated = { ...previewDevis, statut: 'envoyé' as const }; setPreviewDevis(updated); updateDevis(prev => prev.map(d => d.id === previewDevis.id ? updated : d)); toast.success('Statut mis à jour : Envoyé'); }} onSurfaceChange={(ligneId, val) => { setPreviewDevis(prev => { if (!prev) return prev; const updated = { ...prev, lignes: prev.lignes.map(l => l.id === ligneId ? { ...l, surfaceM2: val || undefined } : l) }; updateDevis(all => all.map(d => d.id === updated.id ? updated : d)); return updated; }); }} />
           </DialogContent>
         </Dialog>
       )}

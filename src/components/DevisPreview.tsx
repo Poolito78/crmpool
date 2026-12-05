@@ -15,6 +15,7 @@ import { coutChantierLigne, coutChantier } from '@/lib/odooSync';
 import { getRalInfo } from '@/lib/ralColors';
 import { supabase } from '@/integrations/supabase/client';
 import { articlesLiesDuDevis } from '@/lib/liensProduit';
+import { numeroDuDevisEnBase } from '@/lib/devisEnBase';
 import { useSystemes, liensFichesSystemes, systemeEstObjet } from '@/lib/systemes';
 import { useProduitImages } from '@/lib/produitImages';
 import NoteRiche from '@/components/NoteRiche';
@@ -179,6 +180,12 @@ interface Props {
   initialShowLiens?: boolean;
   onOptionsChange?: (opts: { showConso: boolean; showRemise: boolean; showComposants: boolean; showKgRecap: boolean; showCoutChantier: boolean; showCoutLigne?: boolean; showLiens?: boolean; showCoutGroupe?: boolean }) => void;
   onPrint?: () => void;
+  /**
+   * Enregistre le devis ouvert dans le formulaire avant l'impression et rend son
+   * id (null = enregistrement impossible : l'impression est annulée). Sans lui,
+   * l'aperçu imprime `devis.id` — à condition qu'il soit en base (voir `handlePrint`).
+   */
+  enregistrerAvantImpression?: () => string | null;
   lineImages?: Record<string, LineImg[]>;
   onSurfaceChange?: (ligneId: string, val: number) => void;
   /** Passe le devis en m² ou en ml depuis l'aperçu ; `garderValeurs` = les consos affichées étaient déjà dans la nouvelle unité. */
@@ -195,7 +202,7 @@ export function parseImgPct(v: unknown): number {
   const n = parseFloat(String(v)); return isNaN(n) ? 100 : n;
 }
 
-export default function DevisPreview({ devis, client, produits = [], onEdit, onOdoo, hideControls = false, initialShowConso = false, initialShowRemise = false, initialShowComposants = false, initialShowKgRecap = true, initialShowCoutChantier = false, initialShowCoutLigne = false, initialShowCoutGroupe = false, initialShowLiens = false, onOptionsChange, onPrint, lineImages = {}, onSurfaceChange, onUniteSurfaceChange, onImageTailleChange }: Props) {
+export default function DevisPreview({ devis, client, produits = [], onEdit, onOdoo, hideControls = false, initialShowConso = false, initialShowRemise = false, initialShowComposants = false, initialShowKgRecap = true, initialShowCoutChantier = false, initialShowCoutLigne = false, initialShowCoutGroupe = false, initialShowLiens = false, onOptionsChange, onPrint, enregistrerAvantImpression, lineImages = {}, onSurfaceChange, onUniteSurfaceChange, onImageTailleChange }: Props) {
   /** Société et marque du devis : logo, coordonnées et pied de page. */
   const identite = useIdentiteDocument(devis);
   const [showConso, setShowConso] = useState(initialShowConso);
@@ -216,6 +223,10 @@ export default function DevisPreview({ devis, client, produits = [], onEdit, onO
   const [pdfDialog, setPdfDialog] = useState(false);
   const [pdfFileName, setPdfFileName] = useState('');
   const [savedFolderName, setSavedFolderName] = useState<string | null>(null);
+  /* Numéro relu EN BASE au moment d'imprimer : c'est lui qui part sur le PDF,
+     jamais le numéro affiché avant l'enregistrement (attribué par le serveur). */
+  const [numeroEnBase, setNumeroEnBase] = useState<{ id: string; numero: string } | null>(null);
+  const numeroImprime = numeroEnBase && numeroEnBase.id === devis.id ? numeroEnBase.numero : devis.numero;
   // Ref mis à jour pendant le rendu de la table m²/conso — lu dans la section Totaux
   const coutChantierRef = useRef<number | null>(null);
   const coutChantierTotalRef = useRef<number>(0);
@@ -497,9 +508,9 @@ export default function DevisPreview({ devis, client, produits = [], onEdit, onO
     s.split('').map(c => accentMap[c] ?? c).join('')
       .replace(/[^a-zA-Z0-9-]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
 
-  function buildFileName() {
+  function buildFileName(numero = numeroImprime) {
     const societe = client?.societe || client?.nom || '';
-    const parts: string[] = ['Devis', ...(devis.numero ? [devis.numero] : [])];
+    const parts: string[] = ['Devis', ...(numero ? [numero] : [])];
     if (societe) parts.push(sanitize(societe));
     if (devis.referenceAffaire) parts.push(sanitize(devis.referenceAffaire));
     return parts.join('_') + '.pdf';
@@ -516,8 +527,30 @@ export default function DevisPreview({ devis, client, produits = [], onEdit, onO
         if (perm === 'granted') folderName = folderHandle.name;
       } catch { /* ignore */ }
     }
+    /* ⚠️ ON N'IMPRIME QU'UN DEVIS ENREGISTRÉ EN BASE (règle du 05/12). Le PDF
+       « DEV-2026-223 CS ROUTE Deckshield ID » portait le numéro d'un devis qui
+       n'était pas en base : le serveur l'a donné au devis suivant (SIGNA'SOLS)
+       et le devis imprimé était introuvable. Après la demande de droit sur le
+       dossier, qui exige le geste de l'utilisateur. */
+    let id = devis.id;
+    if (enregistrerAvantImpression) {
+      const enregistre = enregistrerAvantImpression();
+      if (!enregistre) return;
+      id = enregistre;
+    }
+    setPrinting(true);
+    const numero = await numeroDuDevisEnBase(id);
+    setPrinting(false);
+    if (!numero) {
+      toast.error('Impression annulée : ce devis n\'est pas enregistré', {
+        description: 'Enregistrez-le d\'abord, sans message d\'erreur de sauvegarde : un PDF d\'un devis absent de la base porte un numéro que le devis suivant reprendra.',
+        duration: 12000,
+      });
+      return;
+    }
+    setNumeroEnBase({ id, numero });
     setSavedFolderName(folderName);
-    setPdfFileName(buildFileName());
+    setPdfFileName(buildFileName(numero));
     setPdfDialog(true);
   }
 
@@ -552,7 +585,7 @@ export default function DevisPreview({ devis, client, produits = [], onEdit, onO
       const refDate = devis.dateEnvoi || devis.dateCreation;
 
       const base64 = await generatePdfFromElement(printAreaRef.current, {
-        devisNumero: devis.numero,
+        devisNumero: numeroImprime,
         devisDate: refDate ? formatDate(refDate) : undefined,
         logoDataUrl: logoDataUrl ?? undefined,
         legal: identite.legal,
@@ -809,7 +842,7 @@ export default function DevisPreview({ devis, client, produits = [], onEdit, onO
                 </div>
                 <div className="text-right">
                   <h1 className="font-heading text-3xl font-bold tracking-tight">DEVIS</h1>
-                  {devis.numero && <p className="text-lg font-semibold text-primary mt-1">{devis.numero}</p>}
+                  {numeroImprime && <p className="text-lg font-semibold text-primary mt-1">{numeroImprime}</p>}
                   <div className="mt-2 space-y-0.5 text-sm">
                     <div className="flex justify-end gap-4"><span className="text-muted-foreground">Date :</span><span>{formatDate(refDate)}</span></div>
                     <div className="flex justify-end gap-4"><span className="text-muted-foreground">Validité :</span><span>{formatDate(displayValidite)}</span></div>
