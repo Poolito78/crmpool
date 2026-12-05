@@ -826,6 +826,12 @@ chargé d'affaires mettait à zéro (bandes posées sur un sol déjà revêtu).
   `uniteSurface` / `consommationMl` / `surfaceM2`, recopiés par `insertKit`
   (Devis.tsx) ; l'éditeur de kit (Produits.tsx) montre « Conso kg/ml » sur
   une ligne au ml. Pas vérifié au navigateur (connexion requise).
+- **BC Uni 4 mm Hydraseal : quartz 0,3-0,8 sur la couche Hydraseal 1**
+  (05/12, migration `20261205100000` sur le devis modèle ; fiche récap
+  régénérée dans `FichesSystemes/flowshield-bc-uni-4mm-hydraseal` + copie
+  ISOFLOOR, quantités : quartz 0,3-0,8 = 300 kg / 12 sacs). ⚠️ Le PDF joint
+  aux fichiers du devis modèle (devis-pj) reste l'ancien : à remplacer à la
+  main dans le CRM.
 - **« Chiffrer en système » sur chaque ZONE** du système du document
   (flèches, pictogrammes, hachures) : un système choisi fait de la ligne une
   ligne système (`systemeManuel`) ; « aucun » la ramène dans les zones.
